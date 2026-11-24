@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>BizFactory — Directions artistiques</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500&family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root { --page: #0b0b0c; }
+  body {
+    background: var(--page); color: #fff;
+    font-family: 'Geist', system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .page-head {
+    max-width: 1180px; margin: 0 auto; padding: 72px 32px 40px;
+  }
+  .kicker {
+    font-family: 'Geist Mono', monospace; font-size: 11px; letter-spacing: .14em;
+    text-transform: uppercase; color: #6b6b70; margin-bottom: 18px;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .kicker::before { content: ''; width: 24px; height: 1px; background: #3a3a3e; }
+  .page-head h1 {
+    font-size: clamp(30px, 4vw, 46px); font-weight: 500; letter-spacing: -.03em; line-height: 1.1;
+    max-width: 20ch;
+  }
+  .page-head h1 em { font-family: 'Instrument Serif', serif; font-style: italic; font-weight: 400; }
+  .page-head p { color: #8a8a90; font-size: 15px; line-height: 1.6; max-width: 62ch; margin-top: 18px; }
+
+  .dir { border-top: 1px solid #1b1b1e; }
+  .dir-inner { max-width: 1180px; margin: 0 auto; padding: 44px 32px 64px; }
+  .dir-label {
+    display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin-bottom: 26px;
+  }
+  .dir-label .letter {
+    font-family: 'Geist Mono', monospace; font-size: 11px; letter-spacing: .1em;
+    color: #6b6b70; border: 1px solid #26262a; border-radius: 4px; padding: 3px 7px;
+  }
+  .dir-label h2 { font-size: 22px; font-weight: 500; letter-spacing: -.02em; }
+  .dir-label span { color: #71717a; font-size: 13.5px; }
+  .verdict { margin-left: auto; font-size: 12px; color: #9a9aa0; }
+  .verdict b { color: #d4d4d8; font-weight: 500; }
+
+  /* ── Mockup frame ── */
+  .frame {
+    border-radius: 14px; overflow: hidden; border: 1px solid #232327;
+    box-shadow: 0 40px 90px -40px rgba(0,0,0,.9);
+  }
+  .bar { display: flex; align-items: center; gap: 7px; padding: 10px 14px; background: #17171a; border-bottom: 1px solid #232327; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: #35353a; }
+  .url { margin-left: 10px; font-family: 'Geist Mono', monospace; font-size: 10.5px; color: #5c5c63; }
+
+  .swatches { display: flex; gap: 8px; margin-top: 20px; flex-wrap: wrap; align-items: center; }
+  .sw { display: flex; align-items: center; gap: 7px; font-family: 'Geist Mono', monospace; font-size: 10.5px; color: #8a8a90; }
+  .sw i { width: 22px; height: 22px; border-radius: 5px; border: 1px solid rgba(255,255,255,.12); display: block; }
+  .spec { margin-top: 18px; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
+  .spec div { border-left: 1px solid #26262a; padding-left: 12px; }
+  .spec h4 { font-family: 'Geist Mono', monospace; font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: #5c5c63; font-weight: 400; margin-bottom: 6px; }
+  .spec p { font-size: 13px; color: #a1a1aa; line-height: 1.5; }
+
+  /* ══════════ A — ATELIER ══════════ */
+  .a { --bg:#faf8f4; --ink:#14130f; --muted:#8a8578; --line:rgba(20,19,15,.12); --accent:#1f5c46; --accent-soft:#eaf1ec; --card:#fffefb; }
+  .a { background: var(--bg); color: var(--ink); font-family: 'Geist', sans-serif; padding: 0; min-height: 460px; }
+  .a .nav { display:flex; align-items:center; justify-content:space-between; padding: 20px 36px; border-bottom: 1px solid var(--line); }
+  .a .mark { display:flex; align-items:center; gap:9px; font-weight:600; font-size:14.5px; letter-spacing:-.02em; }
+  .a .mark i { width:22px;height:22px;border-radius:6px;background:var(--accent);display:block; }
+  .a .links { display:flex; gap:26px; font-size:13px; color:var(--muted); }
+  .a .links b { color: var(--ink); font-weight: 500; }
+  .a .btn { background: var(--ink); color: #fff; font-size: 13px; font-weight: 500; padding: 9px 16px; border-radius: 7px; }
+  .a .hero { padding: 54px 36px 46px; display: grid; grid-template-columns: 1.15fr .85fr; gap: 40px; align-items: center; }
+  .a .eyebrow { font-family:'Geist Mono',monospace; font-size:10.5px; letter-spacing:.12em; text-transform:uppercase; color:var(--accent); margin-bottom:16px; }
+  .a h3 { font-size: clamp(34px, 4.2vw, 52px); line-height: 1.02; letter-spacing: -.035em; font-weight: 600; }
+  .a h3 em { font-family:'Instrument Serif',serif; font-style:italic; font-weight:400; color: var(--accent); }
+  .a .sub { font-size: 14.5px; line-height: 1.6; color: var(--muted); max-width: 40ch; margin-top: 18px; }
+  .a .actions { display:flex; gap:10px; margin-top: 28px; align-items:center; }
+  .a .btn2 { font-size: 13px; color: var(--ink); padding: 9px 4px; border-bottom: 1px solid var(--line); }
+  .a .panel { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; box-shadow: 0 12px 30px -22px rgba(20,19,15,.4); }
+  .a .panel .pt { display:flex; justify-content:space-between; align-items:center; font-size:11.5px; color:var(--muted); margin-bottom:14px; }
+  .a .panel .pt b { color: var(--accent); font-weight:500; background:var(--accent-soft); padding:3px 8px; border-radius:20px; font-size:10.5px; }
+  .a .big { font-size: 34px; font-weight: 600; letter-spacing: -.03em; }
+  .a .big span { font-size: 12px; color: var(--muted); letter-spacing: 0; font-weight: 400; margin-left: 6px; }
+  .a .rows { margin-top: 16px; display:flex; flex-direction:column; gap:9px; }
+  .a .row { display:flex; justify-content:space-between; font-size:12px; padding-top:9px; border-top:1px solid var(--line); color:var(--muted); }
+  .a .row b { color: var(--ink); font-weight:500; font-variant-numeric: tabular-nums; }
+
+  /* ══════════ B — SIGNAL ══════════ */
+  .b { --bg:#08090a; --panel:#0d0f11; --ink:#f2f4f3; --muted:#7c8288; --line:rgba(255,255,255,.075); --accent:#c8f751; }
+  .b { background: var(--bg); color: var(--ink); font-family:'Geist',sans-serif; min-height:460px; }
+  .b .nav { display:flex; align-items:center; justify-content:space-between; padding:18px 34px; border-bottom:1px solid var(--line); }
+  .b .mark { display:flex; align-items:center; gap:9px; font-weight:600; font-size:14px; letter-spacing:-.03em; }
+  .b .mark i { width:20px;height:20px;border-radius:5px;border:1.5px solid var(--accent);position:relative;display:block; }
+  .b .mark i::after { content:''; position:absolute; inset:4px; background:var(--accent); border-radius:1px; }
+  .b .links { display:flex; gap:24px; font-family:'Geist Mono',monospace; font-size:11px; color:var(--muted); letter-spacing:.04em; }
+  .b .links b { color: var(--ink); }
+  .b .btn { background: var(--accent); color: #0a0b0a; font-size: 12.5px; font-weight: 600; padding: 8px 15px; border-radius: 6px; }
+  .b .hero { padding: 48px 34px 44px; display:grid; grid-template-columns:1.1fr .9fr; gap:44px; align-items:center; }
+  .b .eyebrow { font-family:'Geist Mono',monospace; font-size:10.5px; letter-spacing:.14em; text-transform:uppercase; color:var(--accent); margin-bottom:16px; display:flex; align-items:center; gap:8px;}
+  .b .eyebrow::before{content:'';width:5px;height:5px;border-radius:50%;background:var(--accent);box-shadow:0 0 10px var(--accent);}
+  .b h3 { font-size: clamp(32px,3.9vw,48px); line-height:1.03; letter-spacing:-.04em; font-weight:600; }
+  .b h3 span { color: var(--accent); }
+  .b .sub { font-size:13.5px; line-height:1.65; color:var(--muted); max-width:42ch; margin-top:16px; }
+  .b .actions { display:flex; gap:10px; margin-top:26px; }
+  .b .btn2 { font-size:12.5px; padding:8px 15px; border-radius:6px; border:1px solid var(--line); color:var(--ink); }
+  .b .panel { background: var(--panel); border:1px solid var(--line); border-radius:9px; padding:16px; }
+  .b .panel .pt { display:flex; justify-content:space-between; font-family:'Geist Mono',monospace; font-size:10px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin-bottom:14px; }
+  .b .big { font-family:'Geist Mono',monospace; font-size:30px; font-weight:500; letter-spacing:-.02em; }
+  .b .big span { font-size:11px; color:var(--muted); margin-left:8px; letter-spacing:0; }
+  .b .spark { display:flex; align-items:flex-end; gap:3px; height:52px; margin-top:16px; }
+  .b .spark i { flex:1; background: rgba(200,247,81,.22); border-radius:1px; display:block; }
+  .b .spark i:nth-child(4n) { background: var(--accent); }
+  .b .rows { margin-top:14px; display:flex; flex-direction:column; gap:8px; }
+  .b .row { display:flex; justify-content:space-between; font-size:11.5px; color:var(--muted); font-family:'Geist Mono',monospace; }
+  .b .row b { color:var(--ink); font-weight:400; }
+
+  /* ══════════ C — COMMERCE ══════════ */
+  .c { --bg:#fff9f2; --ink:#221a14; --muted:#8b7d6f; --line:rgba(34,26,20,.1); --accent:#d9502a; --soft:#ffe9de; }
+  .c { background: var(--bg); color: var(--ink); font-family:'Inter',sans-serif; min-height:460px; }
+  .c .nav { display:flex; align-items:center; justify-content:space-between; padding:20px 34px; }
+  .c .mark { display:flex; align-items:center; gap:10px; font-family:'Bricolage Grotesque',sans-serif; font-weight:800; font-size:16px; letter-spacing:-.03em; }
+  .c .mark i { width:24px;height:24px;border-radius:8px;background:var(--accent);display:block; transform: rotate(-8deg); }
+  .c .links { display:flex; gap:24px; font-size:13.5px; color:var(--muted); }
+  .c .links b { color: var(--ink); font-weight: 500; }
+  .c .btn { background:var(--accent); color:#fff; font-size:13px; font-weight:600; padding:10px 18px; border-radius:11px; box-shadow: 0 6px 16px -6px rgba(217,80,42,.6); }
+  .c .hero { padding: 40px 34px 46px; display:grid; grid-template-columns:1.1fr .9fr; gap:38px; align-items:center; }
+  .c .eyebrow { display:inline-flex; align-items:center; gap:7px; background:var(--soft); color:#a53d1c; font-size:11.5px; font-weight:600; padding:5px 11px; border-radius:20px; margin-bottom:16px; }
+  .c h3 { font-family:'Bricolage Grotesque',sans-serif; font-size: clamp(32px,4vw,50px); line-height:1.02; letter-spacing:-.035em; font-weight:800; }
+  .c h3 em { font-style:normal; color:var(--accent); }
+  .c .sub { font-size:14.5px; line-height:1.65; color:var(--muted); max-width:40ch; margin-top:16px; }
+  .c .actions { display:flex; gap:12px; margin-top:26px; align-items:center; }
+  .c .btn2 { font-size:13px; color:var(--ink); padding:10px 18px; border-radius:11px; border:1px solid var(--line); background:#fff; }
+  .c .panel { background:#fff; border-radius:18px; padding:18px; box-shadow: 0 24px 50px -34px rgba(34,26,20,.35); border:1px solid rgba(34,26,20,.06); }
+  .c .panel .pt { display:flex; justify-content:space-between; align-items:center; font-size:12px; color:var(--muted); margin-bottom:12px; }
+  .c .panel .pt b { font-size:10.5px; background:var(--soft); color:#a53d1c; padding:3px 9px; border-radius:20px; font-weight:600; }
+  .c .big { font-family:'Bricolage Grotesque',sans-serif; font-size:32px; font-weight:800; letter-spacing:-.03em; }
+  .c .big span { font-family:'Inter',sans-serif; font-size:11.5px; color:var(--muted); font-weight:400; margin-left:6px; letter-spacing:0; }
+  .c .thumb-row { display:flex; gap:8px; margin-top:14px; }
+  .c .thumb { flex:1; height:44px; border-radius:9px; background:var(--soft); }
+  .c .thumb:nth-child(2){ background:#e8f0e6; }
+  .c .thumb:nth-child(3){ background:#f0e9f7; }
+  .c .rows { margin-top:14px; display:flex; flex-direction:column; gap:10px; }
+  .c .row { display:flex; justify-content:space-between; font-size:12px; color:var(--muted); }
+  .c .row b { color:var(--ink); font-weight:600; }
+
+  .foot { max-width:1180px; margin:0 auto; padding:56px 32px 90px; color:#71717a; font-size:13.5px; line-height:1.7; border-top:1px solid #1b1b1e; }
+  .foot b { color:#e4e4e7; font-weight:500; }
+  @media (max-width: 860px) {
+    .a .hero, .b .hero, .c .hero { grid-template-columns: 1fr; gap: 28px; padding: 34px 22px; }
+    .a .links, .b .links, .c .links { display: none; }
+    .page-head, .dir-inner, .foot { padding-left: 20px; padding-right: 20px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="page-head">
+  <div class="kicker">BizFactory — refonte 2026</div>
+  <h1>Trois directions artistiques, <em>une seule</em> à retenir.</h1>
+  <p>Chaque bloc montre la même page d'accueil rendue dans une identité complète : palette, typographie, formes, densité. Ce qui compte n'est pas le texte mais le <b>caractère</b> que tu veux donner au produit. Dis-moi le numéro et je décline tout le reste (dashboard, tableaux, formulaires, emails) à partir de cette base.</p>
+</header>
+
+<!-- ══════════════ A ══════════════ -->
+<section class="dir">
+  <div class="dir-inner">
+    <div class="dir-label">
+      <span class="letter">A</span>
+      <h2>Atelier</h2>
+      <span>Éditorial · papier · confiance</span>
+      <span class="verdict">Le plus <b>premium</b> et le plus différenciant</span>
+    </div>
+
+    <div class="frame">
+      <div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="url">bizfactory.app</span></div>
+      <div class="a">
+        <div class="nav">
+          <div class="mark"><i></i>BizFactory</div>
+          <div class="links"><b>Produit</b><span>Modèles</span><span>Tarifs</span><span>Ressources</span></div>
+          <div class="btn">Commencer</div>
+        </div>
+        <div class="hero">
+          <div>
+            <div class="eyebrow">Générateur de boutiques · IA</div>
+            <h3>Votre boutique, <em>composée</em> comme une maison.</h3>
+            <p class="sub">Décrivez votre univers. BizFactory écrit les fiches, choisit les visuels et publie une boutique prête à vendre — pas un template de plus.</p>
+            <div class="actions">
+              <div class="btn">Créer ma boutique</div>
+              <div class="btn2">Voir un exemple ↗</div>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="pt">Chiffre d'affaires <b>+18,4 %</b></div>
+            <div class="big">12 840 €<span>ce mois</span></div>
+            <div class="rows">
+              <div class="row"><span>Commandes</span><b>247</b></div>
+              <div class="row"><span>Panier moyen</span><b>51,98 €</b></div>
+              <div class="row"><span>Marge nette</span><b>34,2 %</b></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="swatches">
+      <div class="sw"><i style="background:#faf8f4"></i>#FAF8F4</div>
+      <div class="sw"><i style="background:#14130f"></i>#14130F</div>
+      <div class="sw"><i style="background:#1f5c46"></i>#1F5C46</div>
+      <div class="sw"><i style="background:#8a8578"></i>#8A8578</div>
+    </div>
+    <div class="spec">
+      <div><h4>Typographie</h4><p>Instrument Serif <i>italique</i> pour les titres · Geist pour l'interface · chiffres tabulaires</p></div>
+      <div><h4>Formes</h4><p>Rayons 7–12 px · filets 1 px · ombres quasi nulles · beaucoup de respiration</p></div>
+      <div><h4>Impression</h4><p>Une maison d'édition, pas un logiciel. Rassure l'entrepreneur qui investit 99 €.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════ B ══════════════ -->
+<section class="dir">
+  <div class="dir-inner">
+    <div class="dir-label">
+      <span class="letter">B</span>
+      <h2>Signal</h2>
+      <span>Sombre · technique · dense</span>
+      <span class="verdict">Le plus <b>crédible</b> côté outil</span>
+    </div>
+
+    <div class="frame">
+      <div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="url">app.bizfactory.io/dashboard</span></div>
+      <div class="b">
+        <div class="nav">
+          <div class="mark"><i></i>BIZFACTORY</div>
+          <div class="links"><b>DASHBOARD</b><span>STORES</span><span>ORDERS</span><span>DOCS</span></div>
+          <div class="btn">Nouvelle boutique</div>
+        </div>
+        <div class="hero">
+          <div>
+            <div class="eyebrow">Système opérationnel</div>
+            <h3>Pilotez la boutique <span>à la seconde</span>.</h3>
+            <p class="sub">Un poste de commande unique : catalogue, commandes, marges, alertes stock. Chaque chiffre est cliquable, chaque action est réversible.</p>
+            <div class="actions">
+              <div class="btn">Générer avec l'IA</div>
+              <div class="btn2">Documentation</div>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="pt"><span>Revenu net · 7 j</span><span>LIVE</span></div>
+            <div class="big">3 412<span>EUR</span></div>
+            <div class="spark">
+              <i style="height:34%"></i><i style="height:52%"></i><i style="height:41%"></i><i style="height:78%"></i>
+              <i style="height:61%"></i><i style="height:88%"></i><i style="height:72%"></i><i style="height:100%"></i>
+              <i style="height:83%"></i><i style="height:94%"></i><i style="height:67%"></i><i style="height:90%"></i>
+            </div>
+            <div class="rows">
+              <div class="row"><span>orders_today</span><b>38</b></div>
+              <div class="row"><span>conversion</span><b>3,84 %</b></div>
+              <div class="row"><span>stock_alerts</span><b>2</b></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="swatches">
+      <div class="sw"><i style="background:#08090a"></i>#08090A</div>
+      <div class="sw"><i style="background:#0d0f11"></i>#0D0F11</div>
+      <div class="sw"><i style="background:#c8f751"></i>#C8F751</div>
+      <div class="sw"><i style="background:#7c8288"></i>#7C8288</div>
+    </div>
+    <div class="spec">
+      <div><h4>Typographie</h4><p>Geist + Geist Mono · tracking serré · données toujours en mono</p></div>
+      <div><h4>Formes</h4><p>Rayons 6–9 px · bordures 1 px translucides · profondeur par paliers, pas par ombres</p></div>
+      <div><h4>Impression</h4><p>Un instrument de précision. Parle aux utilisateurs avancés et aux gros vendeurs.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════ C ══════════════ -->
+<section class="dir">
+  <div class="dir-inner">
+    <div class="dir-label">
+      <span class="letter">C</span>
+      <h2>Commerce</h2>
+      <span>Chaleureux · accessible · grand public</span>
+      <span class="verdict">Le plus <b>facile</b> à adopter</span>
+    </div>
+
+    <div class="frame">
+      <div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="url">bizfactory.app</span></div>
+      <div class="c">
+        <div class="nav">
+          <div class="mark"><i></i>BizFactory</div>
+          <div class="links"><b>Fonctions</b><span>Tarifs</span><span>Témoignages</span><span>Blog</span></div>
+          <div class="btn">Essayer gratuitement</div>
+        </div>
+        <div class="hero">
+          <div>
+            <div class="eyebrow">✦ Sans carte bancaire</div>
+            <h3>Lancez votre boutique <em>ce soir</em>.</h3>
+            <p class="sub">Pas de développeur, pas de code. Dites-nous ce que vous vendez, on s'occupe du reste — et vous gardez la main sur chaque détail.</p>
+            <div class="actions">
+              <div class="btn">Démarrer maintenant</div>
+              <div class="btn2">Voir la démo</div>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="pt"><span>Ma boutique</span><b>En ligne</b></div>
+            <div class="big">2 190 €<span>cette semaine</span></div>
+            <div class="thumb-row"><div class="thumb"></div><div class="thumb"></div><div class="thumb"></div></div>
+            <div class="rows">
+              <div class="row"><span>Visiteurs</span><b>1 840</b></div>
+              <div class="row"><span>Commandes</span><b>56</b></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="swatches">
+      <div class="sw"><i style="background:#fff9f2"></i>#FFF9F2</div>
+      <div class="sw"><i style="background:#221a14"></i>#221A14</div>
+      <div class="sw"><i style="background:#d9502a"></i>#D9502A</div>
+      <div class="sw"><i style="background:#8b7d6f"></i>#8B7D6F</div>
+    </div>
+    <div class="spec">
+      <div><h4>Typographie</h4><p>Bricolage Grotesque pour les titres · Inter pour le texte · très lisible</p></div>
+      <div><h4>Formes</h4><p>Rayons 11–18 px · ombres douces colorées · formes franches</p></div>
+      <div><h4>Impression</h4><p>Un ami qui s'y connaît. Parle aux débutants complets, maximise le taux d'inscription.</p></div>
+    </div>
+  </div>
+</section>
+
+<footer class="foot">
+  <p><b>Comment choisir :</b> demande-toi qui doit dire « oui » en premier. Si c'est un utilisateur méfiant qui compare les outils — <b>B</b>. Si c'est un créateur qui veut se sentir pris au sérieux — <b>A</b>. Si c'est le plus grand nombre possible d'inscrits — <b>C</b>.</p>
+  <p style="margin-top:14px">Ma recommandation : <b>A</b> pour les pages publiques (accueil, tarifs, blog) et une déclinaison sombre de <b>A</b> pour le dashboard. C'est ce qui donnera la sensation la plus « produit fini » — et c'est aussi ce qui demandera le moins de travail pour couvrir les 65 pages.</p>
+</footer>
+
+</body>
+</html>

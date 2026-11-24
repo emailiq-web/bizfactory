@@ -1,0 +1,9 @@
+Ressel · Veille Vinted pour Chrome et Edge
+
+1. Décompresse l’archive dans un dossier que tu conserveras.
+2. Ouvre chrome://extensions ou edge://extensions et active le mode développeur.
+3. Clique sur « Charger l’extension non empaquetée » et sélectionne le dossier contenant manifest.json.
+4. Ouvre « Ressel · Veille Vinted » dans le menu Extensions. Clique sur « Enregistrer une recherche ».
+5. Choisis tes filtres dans le catalogue Vinted France, copie l’adresse des résultats, puis colle-la avec ton budget dans l’extension.
+
+Les rappels facultatifs te proposent d’ouvrir toi-même les résultats lorsque ton navigateur fonctionne. Les paramètres et les budgets sont conservés sur cet appareil. Le calculateur additionne le prix et les frais que tu saisis.

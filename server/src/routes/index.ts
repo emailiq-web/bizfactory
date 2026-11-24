@@ -1,0 +1,42 @@
+import { Router } from "express";
+import authRoutes from "./auth.routes.js";
+import storesRoutes from "./stores.routes.js";
+import productsRoutes from "./products.routes.js";
+import ordersRoutes from "./orders.routes.js";
+import packsRoutes from "./packs.routes.js";
+import purchasesRoutes from "./purchases.routes.js";
+import teamsRoutes from "./teams.routes.js";
+import ticketsRoutes from "./tickets.routes.js";
+import paymentsRoutes from "./payments.routes.js";
+import calendarRoutes from "./calendar.routes.js";
+import analyticsRoutes from "./analytics.routes.js";
+import adminRoutes from "./admin.routes.js";
+import builderRoutes from "./builder.routes.js";
+import couponsRoutes from "./coupons.routes.js";
+import referralsRoutes from "./referrals.routes.js";
+import resselRoutes from "./ressel.routes.js";
+import aliexpressRoutes from "./aliexpress.routes.js";
+import deployRoutes from "./deploy.routes.js";
+
+const router = Router();
+
+router.use("/auth", authRoutes);
+router.use("/stores", storesRoutes);
+router.use("/products", productsRoutes);
+router.use("/orders", ordersRoutes);
+router.use("/packs", packsRoutes);
+router.use("/purchases", purchasesRoutes);
+router.use("/teams", teamsRoutes);
+router.use("/tickets", ticketsRoutes);
+router.use("/payments", paymentsRoutes);
+router.use("/calendar", calendarRoutes);
+router.use("/analytics", analyticsRoutes);
+router.use("/admin", adminRoutes);
+router.use("/builder", builderRoutes);
+router.use("/coupons", couponsRoutes);
+router.use("/referrals", referralsRoutes);
+router.use("/ressel", resselRoutes);
+router.use("/stores", deployRoutes);
+router.use("/aliexpress", aliexpressRoutes);
+
+export default router;

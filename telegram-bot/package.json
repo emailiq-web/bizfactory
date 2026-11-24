@@ -1,0 +1,25 @@
+{
+  "name": "bizfactory-telegram-bot",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts",
+    "build": "tsc",
+    "check": "tsc --noEmit",
+    "login": "tsx src/login.ts"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.105.4",
+    "dotenv": "^16.4.7",
+    "input": "^1.0.1",
+    "openai": "^6.37.0",
+    "telegram": "^2.26.22"
+  },
+  "devDependencies": {
+    "@types/node": "^24.12.3",
+    "tsx": "^4.19.3",
+    "typescript": "~5.8.3"
+  }
+}

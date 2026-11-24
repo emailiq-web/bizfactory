@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Veille Vinted · Ressel</title>
+  <link rel="stylesheet" href="veille.css">
+  <script type="module" src="veille.js"></script>
+</head>
+<body>
+  <header><span>Ressel</span><h1>Veille Vinted</h1></header>
+  <main>
+    <section aria-labelledby="recherches">
+      <h2 id="recherches">Mes recherches</h2>
+      <p id="vide">Ta première recherche apparaîtra ici.</p>
+      <ul id="liste"></ul>
+      <details id="editeur">
+        <summary>Enregistrer une recherche</summary>
+        <form id="ajouter">
+          <p><a href="https://www.vinted.fr/catalog" target="_blank" rel="noopener noreferrer">Choisir mes filtres sur Vinted ↗</a>, puis copier l’adresse des résultats.</p>
+          <label>Nom de la recherche<input name="nom" required maxlength="100" placeholder="Vestes Carhartt · M et L"></label>
+          <label>Adresse des résultats<input name="lien" type="url" required placeholder="https://www.vinted.fr/catalog?…"></label>
+          <label>Budget total par article (€)<input name="budget" inputmode="decimal" required placeholder="30,00"></label>
+          <label>Rappel pour consulter cette recherche
+            <select name="intervalle"><option value="0">Désactivé</option><option value="60">Toutes les heures</option><option value="1440">Tous les jours</option></select>
+          </label>
+          <button type="submit">Enregistrer</button>
+        </form>
+      </details>
+    </section>
+    <section id="evaluation" aria-labelledby="titre-evaluation" hidden>
+      <h2 id="titre-evaluation">Évaluer une annonce</h2>
+      <form id="calcul">
+        <label>Recherche<select name="recherche"></select></label>
+        <div class="montants">
+          <label>Prix affiché (€)<input name="prix" inputmode="decimal" placeholder="24,00"></label>
+          <label>Port et frais (€)<input name="frais" inputmode="decimal" placeholder="À renseigner"></label>
+        </div>
+        <output id="resultat" aria-live="polite"></output>
+      </form>
+    </section>
+    <footer>Recherches enregistrées dans ce navigateur. Pour les favoris en baisse et les vendeurs suivis, consulte <a href="https://www.vinted.fr/help/433" target="_blank" rel="noopener noreferrer">les notifications Vinted ↗</a>.</footer>
+    <p id="message" role="status" aria-live="polite"></p>
+  </main>
+</body>
+</html>

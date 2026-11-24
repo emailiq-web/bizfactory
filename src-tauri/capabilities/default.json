@@ -1,0 +1,10 @@
+{
+  "$schema": "https://raw.githubusercontent.com/nicovrc/tauri-v2-schema/main/capability-schema.json",
+  "identifier": "default",
+  "description": "Capabilities de base",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "opener:default"
+  ]
+}

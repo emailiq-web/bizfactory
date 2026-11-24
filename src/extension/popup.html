@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <style>
+    * { margin:0; padding:0; box-sizing:border-box; }
+    body {
+      width: 580px; max-height: 700px; overflow-y: auto;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+      background: #1c1e2e;
+      color: #eef0f8;
+      font-size: 15px;
+      line-height: 1.5;
+    }
+
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: linear-gradient(180deg,#10b98180,#10b98120); border-radius: 4px; }
+
+    @keyframes float {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-6px); }
+    }
+    @keyframes shimmer {
+      0% { background-position: -300px 0; }
+      100% { background-position: 300px 0; }
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: .6; transform: scale(1.2); }
+    }
+    @keyframes slideUp {
+      from { opacity: 0; transform: translateY(18px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes slideRight {
+      from { opacity: 0; transform: translateX(-12px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+    @keyframes fadeScale {
+      from { opacity: 0; transform: scale(.95); }
+      to { opacity: 1; transform: scale(1); }
+    }
+    @keyframes ringPulse {
+      0% { box-shadow: 0 0 0 0 rgba(16,185,129,.5); }
+      70% { box-shadow: 0 0 0 12px rgba(16,185,129,0); }
+      100% { box-shadow: 0 0 0 0 rgba(16,185,129,0); }
+    }
+
+    /* ─── Header ─── */
+    .h {
+      position: sticky; top: 0; z-index: 20;
+      padding: 18px 22px;
+      display: flex; align-items: center; gap: 14px;
+      background: linear-gradient(180deg, #1c1e2e 60%, transparent);
+      border-bottom: 1px solid rgba(255,255,255,.06);
+      backdrop-filter: blur(16px);
+    }
+    .l {
+      width: 42px; height: 42px; border-radius: 12px;
+      background: linear-gradient(135deg, #10b981 0%, #059669 50%, #047857 100%);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 20px; font-weight: 800; color: #fff;
+      box-shadow: 0 4px 20px rgba(16,185,129,.35);
+      animation: float 4s ease-in-out infinite;
+    }
+    .hi { flex: 1; }
+    .ht {
+      font-size: 18px; font-weight: 700;
+      background: linear-gradient(135deg, #f0f0ff 60%, rgba(16,185,129,.6));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .hr { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+    .dot {
+      width: 10px; height: 10px; border-radius: 50%;
+      position: relative; transition: all .4s;
+    }
+    .dot.grn { background: #10b981; animation: pulse 2s ease-in-out infinite; }
+    .dot.grn::after {
+      content: ''; position: absolute; inset: -4px; border-radius: 50%;
+      border: 2px solid rgba(16,185,129,.15);
+      animation: ringPulse 2s ease-in-out infinite;
+    }
+    .dot.gry { background: #6b7280; }
+    .hs { font-size: 12px; color: rgba(255,255,255,.4); }
+    .hb {
+      font-size: 10px; padding: 3px 10px; border-radius: 5px; font-weight: 700;
+      text-transform: uppercase; letter-spacing: .5px;
+    }
+    .hb.ok { background: rgba(16,185,129,.15); color: #34d399; }
+    .hb.nok { background: rgba(239,68,68,.12); color: #f87171; }
+    .cxbtn {
+      flex: none; width: 34px; height: 34px; border-radius: 9px; border: none;
+      background: rgba(255,255,255,.04); color: rgba(255,255,255,.25); font-size: 14px;
+      cursor: pointer; transition: all .2s;
+    }
+    .cxbtn:hover { background: rgba(255,255,255,.08); color: rgba(255,255,255,.45); }
+
+    /* ─── Connection ─── */
+    .cx {
+      display: flex; align-items: center; gap: 16px;
+      padding: 18px 20px; margin-bottom: 14px;
+      background: rgba(255,255,255,.035);
+      border: 1px solid rgba(255,255,255,.06);
+      border-radius: 16px;
+      animation: slideUp .4s ease;
+    }
+    .ca {
+      position: relative; width: 64px; height: 64px; border-radius: 50%; flex-shrink: 0;
+      background: linear-gradient(135deg, #10b981 0%, #059669 50%, #047857 100%);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 26px; font-weight: 800; color: #fff;
+      box-shadow: 0 4px 24px rgba(16,185,129,.3);
+      transition: all .3s;
+      overflow: hidden;
+    }
+    .ca img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+    .ca::after {
+      content: ''; position: absolute; inset: 0; border-radius: 50%;
+      border: 2px solid rgba(255,255,255,.12);
+    }
+    .ca.online { animation: avatarGlow 3s ease-in-out infinite; }
+    @keyframes avatarGlow {
+      0%, 100% { box-shadow: 0 4px 24px rgba(16,185,129,.3); }
+      50% { box-shadow: 0 4px 36px rgba(16,185,129,.5), 0 0 0 5px rgba(16,185,129,.1); }
+    }
+    .ca.off {
+      background: rgba(255,255,255,.06); color: rgba(255,255,255,.25);
+      border: 1px solid rgba(255,255,255,.08); box-shadow: none;
+      animation: none;
+    }
+    .ca.off::after { border-color: rgba(255,255,255,.04); }
+    .ci { flex: 1; }
+    .cn { font-size: 17px; font-weight: 700; letter-spacing: -.2px; }
+    .cs { font-size: 12px; color: rgba(255,255,255,.35); margin-top: 3px; }
+    .ct {
+      padding: 5px 14px; border-radius: 20px; font-size: 11px; font-weight: 600;
+    }
+    .ct.ok { background: rgba(16,185,129,.12); color: #34d399; }
+    .ct.nok { background: rgba(239,68,68,.1); color: #f87171; }
+
+    /* ─── Stats ─── */
+    .g {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px;
+    }
+    .c {
+      padding: 18px 14px 16px; border-radius: 12px; text-align: center;
+      background: rgba(255,255,255,.025);
+      border: 1px solid rgba(255,255,255,.05);
+      position: relative; overflow: hidden;
+      animation: slideUp .4s ease backwards;
+    }
+    .c:nth-child(1) { animation-delay: .05s; }
+    .c:nth-child(2) { animation-delay: .1s; }
+    .c:nth-child(3) { animation-delay: .15s; }
+    .c:nth-child(4) { animation-delay: .2s; }
+    .c::before {
+      content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px;
+      opacity: .6;
+    }
+    .c.gr::before { background: linear-gradient(90deg, transparent, #10b981, transparent); }
+    .c::before { background: linear-gradient(90deg, transparent, rgba(255,255,255,.08), transparent); }
+    .c.yw::before { background: linear-gradient(90deg, transparent, #fbbf24, transparent); }
+    .c.bl::before { background: linear-gradient(90deg, transparent, #60a5fa, transparent); }
+    .c .v { font-size: 30px; font-weight: 800; line-height: 1.1; letter-spacing: -1px; }
+    .c .l { font-size: 10px; color: rgba(255,255,255,.3); text-transform: uppercase; letter-spacing: 1.5px; margin-top: 5px; font-weight: 500; }
+    .c.gr .v { color: #34d399; }
+    .c .v { color: #f0f0ff; }
+    .c.yw .v { color: #fcd34d; }
+    .c.bl .v { color: #93c5fd; }
+    .c .bar {
+      display: block; height: 4px; border-radius: 4px; margin: 8px 10px 0;
+      transition: width .8s cubic-bezier(.22,1,.36,1);
+    }
+    .c.gr .bar { background: linear-gradient(90deg, transparent, #10b981); }
+    .c .bar { background: linear-gradient(90deg, transparent, rgba(255,255,255,.08)); }
+    .c.yw .bar { background: linear-gradient(90deg, transparent, #fbbf24); }
+    .c.bl .bar { background: linear-gradient(90deg, transparent, #60a5fa); }
+
+    /* ─── Buttons ─── */
+    .ac { display: flex; gap: 8px; margin-bottom: 14px; animation: slideUp .35s ease .2s backwards; }
+    .btn {
+      flex: 1; padding: 14px 12px; border-radius: 12px; border: none;
+      font-size: 14px; font-weight: 600; cursor: pointer;
+      display: flex; align-items: center; justify-content: center; gap: 8px;
+      transition: all .2s; position: relative; overflow: hidden;
+    }
+    .btn:active { transform: scale(.96); }
+    .p1 {
+      background: linear-gradient(135deg, #10b981, #059669); color: #fff;
+      box-shadow: 0 4px 20px rgba(16,185,129,.2);
+    }
+    .p1:hover { box-shadow: 0 6px 28px rgba(16,185,129,.35); transform: translateY(-1px); }
+    .p1:disabled { opacity: .2; cursor: default; transform: none; box-shadow: none; }
+    .p1::after {
+      content: ''; position: absolute; top: 0; left: -60%; width: 40%; height: 100%;
+      background: linear-gradient(90deg, transparent, rgba(255,255,255,.1), transparent);
+      transform: skewX(-20deg);
+      transition: left .4s;
+    }
+    .p1:hover::after { left: 120%; }
+    .p2 { background: rgba(255,255,255,.04); color: rgba(255,255,255,.5); border: 1px solid rgba(255,255,255,.06); }
+    .p2:hover { background: rgba(255,255,255,.07); color: rgba(255,255,255,.65); border-color: rgba(255,255,255,.09); }
+
+    /* ─── Progress ─── */
+    .pr {
+      height: 6px; border-radius: 6px; background: rgba(255,255,255,.05);
+      overflow: hidden; display: none; margin-bottom: 14px;
+      animation: fadeScale .2s ease;
+    }
+    .pr.sh { display: block; }
+    .pr .pf {
+      height: 100%; width: 0; border-radius: 6px; position: relative;
+      background: linear-gradient(90deg, #10b981, #34d399, #10b981);
+      background-size: 200% 100%;
+      animation: shimmer 1s linear infinite;
+    }
+
+    /* ─── Info bar ─── */
+    .sb {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 8px 14px; background: rgba(255,255,255,.02);
+      border: 1px solid rgba(255,255,255,.04); border-radius: 10px;
+      font-size: 11px; color: rgba(255,255,255,.2); margin-bottom: 6px;
+    }
+    .sb .sv { color: rgba(255,255,255,.35); font-weight: 500; }
+
+    .st { font-size: 12px; text-align: center; padding: 6px 0; min-height: 24px; color: rgba(255,255,255,.1); transition: all .3s; }
+    .st.ok { color: #34d399; }
+    .st.err { color: #f87171; }
+
+    /* ─── Item list ─── */
+    .il { display: flex; flex-direction: column; gap: 8px; max-height: 380px; overflow-y: auto; padding-right: 4px; }
+    .ir {
+      display: flex; gap: 14px; padding: 14px 16px; border-radius: 12px;
+      background: rgba(255,255,255,.02); border: 1px solid rgba(255,255,255,.04);
+      cursor: pointer; transition: all .2s;
+      animation: slideRight .35s ease backwards;
+    }
+    .ir:hover { background: rgba(255,255,255,.035); border-color: rgba(255,255,255,.07); transform: translateX(4px); }
+    .ir:active { transform: scale(.99); }
+    .ir .thumb {
+      width: 52px; height: 52px; border-radius: 10px; flex-shrink: 0;
+      background: rgba(255,255,255,.03); overflow: hidden;
+    }
+    .ir .thumb img { width: 100%; height: 100%; object-fit: cover; transition: transform .4s; }
+    .ir:hover .thumb img { transform: scale(1.12); }
+    .ir .ii { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
+    .ir .it { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ir .im { font-size: 12px; color: rgba(255,255,255,.35); display: flex; gap: 10px; margin-top: 3px; }
+    .ir .rh { text-align: right; flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; justify-content: center; }
+    .ir .ip { font-size: 16px; font-weight: 700; color: #34d399; }
+    .ir .iv { font-size: 11px; margin-top: 3px; display: flex; gap: 10px; }
+    .ivs { display: inline-flex; align-items: center; gap: 3px; color: #93c5fd; }
+    .ifav { display: inline-flex; align-items: center; gap: 3px; color: #f9a8d4; }
+
+    .no {
+      padding: 36px 20px; text-align: center; border-radius: 12px;
+      border: 1px dashed rgba(255,255,255,.05);
+      font-size: 13px; color: rgba(255,255,255,.1); line-height: 2;
+    }
+
+    .bl { display: flex; flex-wrap: wrap; gap: 6px; }
+    .bch {
+      padding: 7px 16px; border-radius: 10px; font-size: 12px; font-weight: 500;
+      background: rgba(16,185,129,.08); border: 1px solid rgba(16,185,129,.1);
+      color: #34d399; transition: all .2s;
+    }
+    .bch:hover { background: rgba(16,185,129,.12); border-color: rgba(16,185,129,.15); transform: translateY(-1px); }
+    .bch .n { font-size: 10px; color: rgba(16,185,129,.35); margin-left: 5px; }
+
+    .sh {
+      font-size: 13px; font-weight: 600; color: rgba(255,255,255,.35);
+      margin-bottom: 10px; display: flex; align-items: center; gap: 10px;
+    }
+    .sh::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, rgba(255,255,255,.06), transparent); }
+  </style>
+</head>
+<body>
+
+<div class="h">
+  <div class="l">B</div>
+  <div class="hi">
+    <div class="ht">BizFactory</div>
+    <div class="hr">
+      <span class="dot gry" id="liveDot"></span>
+      <span class="hs" id="liveStatus">Initialisation...</span>
+      <span class="hb" id="liveBadge"></span>
+    </div>
+  </div>
+  <button class="cxbtn" id="tabClose">✕</button><!-- design-qa: allow BUTTON_NO_ACTION — câblé dans popup.js -->
+</div>
+
+<div class="bd" style="padding:16px 22px 22px">
+
+  <!-- Dashboard -->
+  <div id="panelDash">
+    <div class="cx">
+      <div class="ca off" id="connAv">?</div>
+      <div class="ci">
+        <div class="cn" id="connName">Non connecté</div>
+        <div class="cs" id="connSub">Connecte-toi à Vinted pour commencer</div>
+      </div>
+      <span class="ct nok" id="connTag">● Hors ligne</span>
+    </div>
+
+    <div class="g">
+      <div class="c gr"><div class="v" id="statItems">0</div><div class="l">Articles</div><span class="bar" style="width:0%"></span></div>
+      <div class="c"><div class="v" id="statOrders">0</div><div class="l">Ventes</div><span class="bar" style="width:0%"></span></div>
+      <div class="c yw"><div class="v" id="statBookmarks">0</div><div class="l">Favoris</div><span class="bar" style="width:0%"></span></div>
+      <div class="c bl"><div class="v" id="statBrands">0</div><div class="l">Marques</div><span class="bar" style="width:0%"></span></div>
+    </div>
+
+    <div class="ac">
+      <button class="btn p1" id="syncBtn">⚡ Synchroniser</button><!-- design-qa: allow BUTTON_NO_ACTION — câblé dans popup.js -->
+      <button class="btn p1" id="panelBtn" style="flex:0.5;background:rgba(255,255,255,.04);color:rgba(255,255,255,.4);border:1px solid rgba(255,255,255,.06);box-shadow:none;">📊</button><!-- design-qa: allow BUTTON_NO_ACTION — câblé dans popup.js -->
+      <button class="btn p2" id="vintedBtn">🌐 Vinted</button><!-- design-qa: allow BUTTON_NO_ACTION — câblé dans popup.js -->
+    </div>
+
+    <div class="pr" id="progressBar"><div class="pf" id="progressFill"></div></div>
+    <div class="sb"><span>Dernière synchronisation</span><span class="sv" id="lastSync">Jamais</span></div>
+    <div class="st" id="statusMsg">Prêt · ouvre Vinted pour activer les données live</div>
+  </div>
+
+  <!-- Items -->
+  <div id="panelItems" style="display:none">
+    <div class="sh">Mes articles en vente <span id="itemsTotal" style="font-weight:400;color:rgba(255,255,255,.15);font-size:12px;"></span></div>
+    <div class="il" id="itemsList"></div>
+  </div>
+
+  <!-- Orders -->
+  <div id="panelOrders" style="display:none">
+    <div class="sh">Mes ventes <span id="ordersTotal" style="font-weight:400;color:rgba(255,255,255,.15);font-size:12px;"></span></div>
+    <div class="il" id="ordersList"></div>
+  </div>
+
+  <!-- Bookmarks -->
+  <div id="panelBookmarks" style="display:none">
+    <div class="sh">Mes favoris <span id="bookmarksTotal" style="font-weight:400;color:rgba(255,255,255,.15);font-size:12px;"></span></div>
+    <div class="il" id="bookmarksList"></div>
+  </div>
+
+  <!-- Brands -->
+  <div id="panelBrands" style="display:none">
+    <div class="sh">Marques détectées <span id="brandsTotal" style="font-weight:400;color:rgba(255,255,255,.15);font-size:12px;"></span></div>
+    <div class="bl" id="brandsList"></div>
+  </div>
+
+  <!-- Settings -->
+  <div style="text-align:center;margin-top:6px;">
+    <button id="settingsToggle" style="background:none;border:none;color:rgba(255,255,255,.15);font-size:11px;cursor:pointer;padding:6px 14px;border-radius:6px;transition:all .2s;">⚙️ Réglages</button><!-- design-qa: allow BUTTON_NO_ACTION — câblé dans popup.js -->
+  </div>
+    <div id="settingsBody" style="display:none;margin-top:6px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 8px;border-radius:6px;"><span style="font-size:11px;color:rgba(255,255,255,.25);">🔄 Auto-sync</span><input type="checkbox" id="settingAutoSync" checked style="accent-color:#10b981;width:16px;height:16px;cursor:pointer;" /></div>
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 8px;"><span style="font-size:11px;color:rgba(255,255,255,.25);">⏱ Intervalle</span><input type="number" id="settingInterval" value="30" min="1" style="width:50px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.06);border-radius:6px;padding:4px 8px;color:#eef0f8;font-size:10px;outline:none;" /><span style="font-size:9px;color:rgba(255,255,255,.12);margin-left:3px;">min</span></div>
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 8px;"><span style="font-size:11px;color:rgba(255,255,255,.25);">🔑 Token API</span><input type="password" id="settingToken" placeholder="···" style="width:70px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.06);border-radius:6px;padding:4px 8px;color:#eef0f8;font-size:10px;outline:none;" /></div>
+      <div style="padding:6px 8px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+          <span style="font-size:11px;color:rgba(255,255,255,.25);">🔐 Token extension</span>
+          <input type="password" id="settingBfToken" placeholder="···" style="width:120px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.06);border-radius:6px;padding:4px 8px;color:#eef0f8;font-size:10px;outline:none;" />
+        </div>
+        <div id="bfTokenHelp" style="font-size:9px;color:rgba(255,255,255,.22);margin:4px 0 0;line-height:1.4;">Copiez-le depuis Profil → Token d'extension</div>
+        <button type="button" id="retrieveBfToken" style="margin-top:6px;width:100%;background:rgba(16,185,129,.12);border:1px solid rgba(16,185,129,.28);border-radius:6px;padding:5px 8px;color:#6ee7b7;font-size:10px;cursor:pointer;transition:all .2s;">Récupérer depuis l'onglet BizFactory ouvert</button><!-- design-qa: allow BUTTON_NO_ACTION — câblé dans popup.js -->
+      </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 8px;"><span style="font-size:11px;color:rgba(255,255,255,.25);">🔗 URL Edge</span><input type="text" id="settingApiUrl" placeholder="https://" style="width:70px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.06);border-radius:6px;padding:4px 8px;color:#eef0f8;font-size:10px;outline:none;" /></div>
+    </div>
+
+</div>
+
+<script src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,31 @@
+{
+  "appId": "com.bizfactory.launcher",
+  "productName": "BizFactory Launcher",
+  "files": [
+    "main.cjs",
+    "preload.cjs",
+    "dist/**/*"
+  ],
+  "directories": {
+    "output": "release"
+  },
+  "win": {
+    "target": [
+      "nsis"
+    ],
+    "icon": "../src-tauri/icons/icon.ico"
+  },
+  "nsis": {
+    "oneClick": false,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": true,
+    "shortcutName": "BizFactory Launcher",
+    "runAfterFinish": true
+  },
+  "protocols": {
+    "name": "BizFactory Protocol",
+    "schemes": [
+      "bf"
+    ]
+  }
+}

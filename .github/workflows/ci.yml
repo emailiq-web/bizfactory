@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install server dependencies
+        run: npm ci --prefix server
+
+      - name: Secret gate
+        run: |
+          # Repo à un seul commit : l'arbre vide est le parent de la racine.
+          # On analyse donc tout l'arbre, pas seulement le dernier diff.
+          EMPTY_TREE=4b825dc642cb6eb9a060e54bf8d69288fbee4904
+          git diff --no-color --no-ext-diff -U0 "$EMPTY_TREE" HEAD \
+            | python3 scripts/secret_gate.py --diff - --allow .commit-craft-allow
+
+      - name: Lint
+        run: npx eslint .
+
+      - name: Test
+        run: npx vitest run
+
+      - name: Build
+        run: npm run build

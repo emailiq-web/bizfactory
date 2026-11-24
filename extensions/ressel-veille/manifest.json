@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "Ressel · Veille Vinted",
+  "version": "1.0.0",
+  "description": "Retrouvez vos recherches Vinted France, programmez des rappels locaux et comparez vos achats à votre budget.",
+  "permissions": [
+    "storage",
+    "alarms"
+  ],
+  "optional_permissions": [
+    "notifications"
+  ],
+  "action": {
+    "default_title": "Veille Vinted",
+    "default_popup": "veille.html"
+  },
+  "background": {
+    "service_worker": "rappels.js",
+    "type": "module"
+  },
+  "icons": {
+    "48": "icone.png"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'none'"
+  }
+}
