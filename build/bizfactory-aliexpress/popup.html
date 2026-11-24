@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      width: 360px;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #0a0a0a;
+      color: #fff;
+    }
+    .header {
+      padding: 16px 20px;
+      border-bottom: 1px solid rgba(255,255,255,0.06);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .header-logo {
+      width: 32px; height: 32px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, #6366f1, #8b5cf6);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 16px; font-weight: bold;
+    }
+    .header h1 { font-size: 15px; font-weight: 600; }
+    .header span { font-size: 11px; color: rgba(255,255,255,0.4); }
+    .content { padding: 16px 20px; }
+    .status-card {
+      background: rgba(255,255,255,0.03);
+      border: 1px solid rgba(255,255,255,0.06);
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 12px;
+    }
+    .status-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      padding: 6px 0;
+    }
+    .status-row + .status-row { border-top: 1px solid rgba(255,255,255,0.04); }
+    .label { color: rgba(255,255,255,0.5); }
+    .value { font-weight: 500; }
+    .btn {
+      width: 100%;
+      padding: 10px;
+      border-radius: 10px;
+      border: none;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, #6366f1, #8b5cf6);
+      color: white;
+    }
+    .btn-primary:hover { opacity: 0.9; }
+    .btn-primary:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn-secondary {
+      background: rgba(255,255,255,0.05);
+      color: rgba(255,255,255,0.7);
+      border: 1px solid rgba(255,255,255,0.08);
+    }
+    .btn-secondary:hover { background: rgba(255,255,255,0.08); }
+    .btn-sm {
+      padding: 6px 10px;
+      font-size: 11px;
+      display: none;
+    }
+    .info-text {
+      font-size: 11px;
+      color: rgba(255,255,255,0.3);
+      text-align: center;
+      padding: 8px 0;
+    }
+    .auth-section input {
+      width: 100%;
+      padding: 8px 12px;
+      border-radius: 8px;
+      border: 1px solid rgba(255,255,255,0.08);
+      background: rgba(255,255,255,0.03);
+      color: #fff;
+      font-size: 12px;
+      outline: none;
+      margin-bottom: 8px;
+    }
+    .auth-section input:focus { border-color: #6366f1; }
+    .settings-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 0;
+      border-top: 1px solid rgba(255,255,255,0.04);
+    }
+    .settings-row label {
+      font-size: 12px;
+      color: rgba(255,255,255,0.5);
+      min-width: 90px;
+    }
+    .settings-row input[type="text"] {
+      flex: 1;
+      padding: 6px 10px;
+      border-radius: 6px;
+      border: 1px solid rgba(255,255,255,0.08);
+      background: rgba(255,255,255,0.03);
+      color: #fff;
+      font-size: 11px;
+      outline: none;
+    }
+    .settings-row input:focus { border-color: #6366f1; }
+    .settings-toggle {
+      width: 100%;
+      padding: 8px;
+      border: none;
+      background: transparent;
+      color: rgba(255,255,255,0.3);
+      font-size: 11px;
+      cursor: pointer;
+      text-align: center;
+      margin-top: 4px;
+    }
+    .settings-toggle:hover { color: rgba(255,255,255,0.6); }
+    #settingsPanel { display: none; }
+    .btn-group { display: flex; gap: 8px; }
+    .btn-group .btn { flex: 1; }
+    .success { color: #10b981; }
+    .error { color: #ef4444; }
+    .warning { color: #f59e0b; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="header-logo">B</div>
+    <div>
+      <h1>BizFactory AliExpress</h1>
+      <span id="pageStatus">Scraper de produits</span>
+    </div>
+  </div>
+  <div class="content">
+    <div class="auth-section">
+      <input type="password" id="tokenInput" placeholder="Token BizFactory (optionnel)" />
+      <button id="saveTokenBtn" class="btn btn-secondary btn-sm">Enregistrer</button>
+    </div>
+
+    <div class="status-card">
+      <div class="status-row">
+        <span class="label">Dernier import</span>
+        <span id="lastImport" class="value">Jamais</span>
+      </div>
+      <div class="status-row">
+        <span class="label">Produits importés</span>
+        <span id="totalImported" class="value">0</span>
+      </div>
+      <div class="status-row">
+        <span class="label">Page détectée</span>
+        <span id="pageDetected" class="warning">Non</span>
+      </div>
+    </div>
+
+    <div class="btn-group">
+      <button id="scrapeBtn" class="btn btn-primary">📦 Scraper cette page</button>
+      <button id="openBtn" class="btn btn-secondary">🌐 AliExpress</button>
+    </div>
+
+    <button id="settingsToggle" class="settings-toggle">⚙️ Réglages</button>
+
+    <div id="settingsPanel">
+      <div class="settings-row">
+        <label>URL API</label>
+        <input type="text" id="apiUrlInput" placeholder="http://localhost:3001/..." />
+        <button id="saveApiUrlBtn" class="btn btn-secondary btn-sm">OK</button>
+      </div>
+    </div>
+
+    <p id="statusText" class="info-text">Ouvrez un produit AliExpress pour importer.</p>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

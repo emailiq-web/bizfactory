@@ -1,0 +1,69 @@
+# ── Dependencies ──
+node_modules
+.pnp
+.pnp.js
+
+# ── Build artifacts ──
+dist
+dist-ssr
+build_output.txt
+build_errors.txt
+install.log
+launcher.log
+tmp_embed.txt
+electron/dist
+electron/release
+src-tauri/target
+src-tauri/gen/schemas
+server/dist
+render-server/dist
+
+# ── Binaries / installers ──
+*.exe
+*.msi
+*.dmg
+*.AppImage
+*.deb
+*.rpm
+
+# ── Logs ──
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# ── Env & secrets ──
+.env
+.env.*
+!.env.example
+*.local
+*.pem
+*.key
+
+# ── Supabase CLI local state (peut contenir des URLs avec mot de passe) ──
+supabase/.temp/
+
+# ── Artefacts de tests E2E (peuvent contenir des storageState / tokens) ──
+playwright-report/
+test-results/
+.auth/
+e2e-state.json
+
+# ── Shop data (runtime) ──
+shops/*
+!shops/.gitkeep
+
+# ── Editor directories and files ──
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+Thumbs.db
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?

@@ -1,0 +1,46 @@
+Add-Type -AssemblyName PresentationFramework
+
+[xml]$xaml = @"
+<Window
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    Title="GAME LAUNCHER"
+    Height="500"
+    Width="900"
+    Background="#111111"
+    WindowStartupLocation="CenterScreen">
+
+    <Grid>
+
+        <TextBlock Text="MON JEU"
+                   Foreground="White"
+                   FontSize="40"
+                   HorizontalAlignment="Center"
+                   Margin="0,40,0,0"/>
+
+        <Button Name="PlayButton"
+                Content="JOUER"
+                Width="250"
+                Height="70"
+                FontSize="28"
+                Background="#5865F2"
+                Foreground="White"
+                BorderThickness="0"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"/>
+
+    </Grid>
+</Window>
+"@
+
+$reader = (New-Object System.Xml.XmlNodeReader $xaml)
+$window = [Windows.Markup.XamlReader]::Load($reader)
+
+$PlayButton = $window.FindName("PlayButton")
+
+$PlayButton.Add_Click({
+
+    Start-Process "C:\Windows\System32\notepad.exe"
+
+})
+
+$window.ShowDialog()

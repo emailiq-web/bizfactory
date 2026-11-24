@@ -1,0 +1,587 @@
+/* ==========================================================================
+   BizFactory — page d'attente cinématique
+   Fond sombre + traînée de lumière WebGL, carte en verre dépoli.
+   Un seul accent (violet), une seule famille de rayons, aucun chiffre inventé.
+   ========================================================================== */
+
+.bf-wl {
+  --bf-wl-bg: #0b0716;
+  --bf-wl-surface: rgba(22, 16, 38, 0.58);
+  --bf-wl-surface-solid: #160f26;
+  --bf-wl-ink: #f6f3fb;
+  --bf-wl-muted: #a9a1b8;
+  --bf-wl-violet: #a78bfa;
+  --bf-wl-violet-deep: #7c3aed;
+  --bf-wl-violet-soft: rgba(124, 58, 237, 0.18);
+  --bf-wl-line: rgba(167, 139, 250, 0.22);
+  --bf-wl-ring: rgba(167, 139, 250, 0.38);
+  --bf-wl-danger: #fca5a5;
+  --bf-wl-radius: 18px;
+
+  position: relative;
+  min-height: 100vh;
+  overflow: hidden;
+  color: var(--bf-wl-ink);
+  background-color: var(--bf-wl-bg);
+  background-image:
+    radial-gradient(720px 420px at 50% 8%, rgba(124, 58, 237, 0.22), transparent 72%),
+    linear-gradient(rgba(167, 139, 250, 0.07) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(167, 139, 250, 0.07) 1px, transparent 1px);
+  background-size: auto, 48px 48px, 48px 48px;
+  font-family: "Space Grotesk", Manrope, "Inter", Arial, sans-serif;
+}
+
+.bf-wl *,
+.bf-wl *::before,
+.bf-wl *::after {
+  box-sizing: border-box;
+}
+
+/* ---------- Traînée de lumière (Three.js) ---------- */
+.bf-wl__canvas {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+.bf-wl__canvas canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.bf-wl__inner {
+  position: relative;
+  z-index: 10;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+  padding: 104px 18px 48px;
+}
+
+/* ---------- Navigation en pilule ---------- */
+.bf-wl__nav {
+  position: absolute;
+  top: 26px;
+  left: 50%;
+  z-index: 20;
+  transform: translateX(-50%);
+  max-width: calc(100% - 28px);
+}
+.bf-wl__nav-pill {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 6px;
+  border: 1px solid var(--bf-wl-line);
+  border-radius: 999px;
+  background: rgba(11, 7, 22, 0.62);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 12px 32px -20px rgba(124, 58, 237, 0.6);
+  white-space: nowrap;
+}
+.bf-wl__nav-mark {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: var(--bf-wl-violet-deep);
+  color: #fff;
+}
+.bf-wl__nav-item {
+  padding: 7px 13px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--bf-wl-muted);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.18s ease, background-color 0.18s ease;
+}
+.bf-wl__nav-item:hover {
+  color: var(--bf-wl-ink);
+  background: rgba(167, 139, 250, 0.1);
+}
+.bf-wl__nav-item:focus-visible {
+  outline: 2px solid var(--bf-wl-violet);
+  outline-offset: 2px;
+}
+.bf-wl__nav-item--active {
+  color: var(--bf-wl-ink);
+  background: rgba(167, 139, 250, 0.14);
+  cursor: default;
+}
+.bf-wl__nav-item--active:hover {
+  background: rgba(167, 139, 250, 0.14);
+}
+
+/* ---------- Carte en verre ---------- */
+.bf-wl__card {
+  position: relative;
+  width: 100%;
+  max-width: 430px;
+  padding: 1px;
+  border-radius: var(--bf-wl-radius);
+  background: linear-gradient(140deg, rgba(167, 139, 250, 0.42), rgba(167, 139, 250, 0.04) 55%, rgba(124, 58, 237, 0.28));
+  box-shadow: 0 32px 90px -38px rgba(124, 58, 237, 0.75);
+}
+.bf-wl__glow {
+  position: absolute;
+  inset: -18% -12%;
+  z-index: -1;
+  border-radius: var(--bf-wl-radius);
+  background: linear-gradient(90deg, rgba(124, 58, 237, 0.18), rgba(167, 139, 250, 0.16));
+  filter: blur(28px);
+  pointer-events: none;
+}
+.bf-wl__content {
+  position: relative;
+  z-index: 1;
+  padding: 30px 26px 24px;
+  border-radius: calc(var(--bf-wl-radius) - 1px);
+  background: var(--bf-wl-surface);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+}
+
+.bf-wl__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 18px;
+  padding: 6px 11px;
+  border: 1px solid var(--bf-wl-line);
+  border-radius: 999px;
+  background: var(--bf-wl-violet-soft);
+  color: var(--bf-wl-violet);
+  font-family: Manrope, "Inter", Arial, sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.bf-wl__badge-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 3px rgba(167, 139, 250, 0.16);
+}
+
+.bf-wl__title {
+  margin: 0 0 10px;
+  font-size: clamp(27px, 6vw, 35px);
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.04em;
+  color: var(--bf-wl-ink);
+}
+.bf-wl__description {
+  margin: 0 0 8px;
+  font-family: Manrope, "Inter", Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--bf-wl-muted);
+}
+.bf-wl__store-line {
+  margin: 0 0 20px;
+  font-family: Manrope, "Inter", Arial, sans-serif;
+  color: var(--bf-wl-ink);
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+/* ---------- Formulaire ---------- */
+.bf-wl__form {
+  display: flex;
+  gap: 8px;
+}
+.bf-wl .bf-wl__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 46px;
+  border-color: var(--bf-wl-line);
+  border-radius: var(--bf-wl-radius);
+  background: rgba(11, 7, 22, 0.62);
+  color: var(--bf-wl-ink);
+  font-family: Manrope, "Inter", Arial, sans-serif;
+  font-size: 13px;
+}
+.bf-wl .bf-wl__input::placeholder {
+  color: var(--bf-wl-muted);
+  opacity: 0.7;
+}
+.bf-wl .bf-wl__input:focus-visible {
+  border-color: var(--bf-wl-violet);
+  box-shadow: 0 0 0 3px var(--bf-wl-ring);
+}
+.bf-wl .bf-wl__submit {
+  flex: 0 0 auto;
+  gap: 8px;
+  height: 46px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--bf-wl-radius);
+  background: var(--bf-wl-violet-deep);
+  color: #fff;
+  font-family: Manrope, "Inter", Arial, sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  transition: opacity 0.18s ease, box-shadow 0.18s ease;
+}
+.bf-wl .bf-wl__submit:hover:not(:disabled) {
+  opacity: 1;
+  box-shadow: 0 8px 24px -10px rgba(124, 58, 237, 0.9);
+}
+.bf-wl .bf-wl__submit:disabled {
+  opacity: 0.6;
+}
+.bf-wl .bf-wl__submit:focus-visible {
+  outline: 2px solid var(--bf-wl-violet);
+  outline-offset: 2px;
+}
+
+.bf-wl__error {
+  margin: 10px 0 0;
+  color: var(--bf-wl-danger);
+  font-family: Manrope, "Inter", Arial, sans-serif;
+  font-size: 12px;
+}
+
+/* ---------- Accès anticipé payant ---------- */
+.bf-wl__early-block {
+  margin-top: 22px;
+}
+.bf-wl__early {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 13px 14px;
+  border: 1px solid var(--bf-wl-line);
+  border-radius: var(--bf-wl-radius);
+  background: rgba(167, 139, 250, 0.06);
+  color: var(--bf-wl-ink);
+  font-family: Manrope, "Inter", Arial, sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.18s ease, color 0.18s ease;
+}
+.bf-wl__early:hover {
+  border-color: var(--bf-wl-violet);
+  color: var(--bf-wl-violet);
+}
+.bf-wl__early:focus-visible {
+  outline: 2px solid var(--bf-wl-violet);
+  outline-offset: 2px;
+}
+.bf-wl__early-arrow {
+  margin-left: auto;
+}
+.bf-wl__early-note {
+  margin: 8px 0 0;
+  color: var(--bf-wl-muted);
+  font-family: Manrope, "Inter", Arial, sans-serif;
+  font-size: 11px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+/* ---------- Compte à rebours ---------- */
+.bf-wl__timer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  margin-top: 22px;
+  padding-top: 20px;
+  border-top: 1px solid var(--bf-wl-line);
+}
+.bf-wl__unit {
+  display: flex;
+  min-width: 56px;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 10px 4px;
+  border: 1px solid rgba(167, 139, 250, 0.12);
+  border-radius: var(--bf-wl-radius);
+  background: rgba(11, 7, 22, 0.5);
+}
+.bf-wl__unit-value {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--bf-wl-ink);
+}
+.bf-wl__unit-label {
+  font-family: Manrope, "Inter", Arial, sans-serif;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--bf-wl-muted);
+}
+.bf-wl__separator {
+  font-size: 18px;
+  line-height: 1;
+  color: var(--bf-wl-muted);
+  opacity: 0.5;
+}
+
+/* ---------- Confirmation ---------- */
+.bf-wl__success {
+  padding: 14px 0 4px;
+  text-align: center;
+}
+.bf-wl__success-icon {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  margin: 0 auto 16px;
+  border: 1px solid var(--bf-wl-line);
+  border-radius: var(--bf-wl-radius);
+  background: var(--bf-wl-violet-soft);
+  color: var(--bf-wl-violet);
+}
+.bf-wl__success h2 {
+  margin: 0 0 8px;
+  font-size: 21px;
+  font-weight: 600;
+  color: var(--bf-wl-ink);
+}
+.bf-wl__success p {
+  margin: 0;
+  font-family: Manrope, "Inter", Arial, sans-serif;
+  font-size: 13px;
+  color: var(--bf-wl-muted);
+}
+
+/* ---------- Accès bêta admin ---------- */
+.bf-wl__beta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  margin: 18px auto 0;
+  padding: 9px 14px;
+  border: 0;
+  border-radius: var(--bf-wl-radius);
+  background: transparent;
+  color: var(--bf-wl-muted);
+  font-family: Manrope, "Inter", Arial, sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.18s ease;
+}
+.bf-wl__beta:hover {
+  color: var(--bf-wl-violet);
+}
+.bf-wl__beta:focus-visible {
+  outline: 2px solid var(--bf-wl-violet);
+  outline-offset: 2px;
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 520px) {
+  .bf-wl__inner { padding: 92px 14px 28px; gap: 12px; }
+  .bf-wl__nav { top: 18px; }
+  .bf-wl__nav-item { padding: 7px 9px; font-size: 11px; }
+  .bf-wl__content { padding: 24px 20px 20px; }
+  .bf-wl__form { flex-direction: column; }
+  .bf-wl .bf-wl__submit { width: 100%; justify-content: center; }
+  .bf-wl__early-block { margin-top: 16px; }
+  .bf-wl__timer { margin-top: 18px; padding-top: 16px; }
+  .bf-wl__unit { min-width: 44px; }
+  .bf-wl__unit-value { font-size: 21px; }
+}
+
+/* ---------- Connexion admin bêta ---------- */
+.bf-wl-login {
+  --bf-wl-radius: 16px;
+
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgba(12, 9, 22, 0.6);
+}
+.bf-wl-login__card {
+  width: 100%;
+  max-width: 396px;
+  padding: 26px;
+  border: 1px solid var(--border);
+  border-radius: var(--bf-wl-radius);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: 0 24px 56px -28px rgba(15, 8, 30, 0.7);
+}
+.bf-wl-login__icon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  margin-bottom: 14px;
+  border-radius: var(--bf-wl-radius);
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+  color: var(--primary);
+}
+.bf-wl-login__card h2 {
+  margin: 0 0 6px;
+  font-family: "Space Grotesk", Manrope, Arial, sans-serif;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.bf-wl-login__intro {
+  margin: 0 0 20px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--muted-foreground);
+}
+.bf-wl-login__field {
+  margin-bottom: 14px;
+}
+.bf-wl-login__field label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted-foreground);
+}
+.bf-wl-login__field input {
+  width: 100%;
+  height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--bf-wl-radius);
+  background: var(--input);
+  color: var(--foreground);
+  font-family: inherit;
+  font-size: 13px;
+  outline: none;
+  transition: border-color 0.18s ease;
+}
+.bf-wl-login__field input::placeholder {
+  color: var(--muted-foreground);
+  opacity: 0.7;
+}
+.bf-wl-login__field input:focus {
+  border-color: var(--primary);
+}
+.bf-wl-login__password {
+  position: relative;
+}
+.bf-wl-login__password input {
+  padding-right: 42px;
+}
+.bf-wl-login__password button {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  transform: translateY(-50%);
+  border: 0;
+  border-radius: var(--bf-wl-radius);
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+.bf-wl-login__password button:hover {
+  color: var(--foreground);
+}
+.bf-wl-login__password button:focus-visible,
+.bf-wl-login__submit:focus-visible,
+.bf-wl-login__cancel:focus-visible,
+.bf-wl-login__field input:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.bf-wl-login__error {
+  margin: 0 0 14px;
+  padding: 9px 11px;
+  border: 1px solid color-mix(in srgb, var(--destructive) 30%, transparent);
+  border-radius: var(--bf-wl-radius);
+  background: color-mix(in srgb, var(--destructive) 10%, transparent);
+  color: var(--destructive);
+  font-size: 12px;
+}
+.bf-wl-login__submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  width: 100%;
+  height: 44px;
+  border: 0;
+  border-radius: var(--bf-wl-radius);
+  background: var(--primary, #7c3aed);
+  color: #fff;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: opacity 0.18s ease;
+}
+.bf-wl-login__submit:hover:not(:disabled) {
+  opacity: 0.88;
+}
+.bf-wl-login__submit:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.bf-wl-login__cancel {
+  display: block;
+  margin: 12px auto 0;
+  padding: 4px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.bf-wl-login__cancel:hover {
+  color: var(--foreground);
+}
+.bf-wl-login__hint {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 16px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bf-wl *,
+  .bf-wl *::before,
+  .bf-wl *::after,
+  .bf-wl-login *,
+  .bf-wl-login *::before,
+  .bf-wl-login *::after {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
+}

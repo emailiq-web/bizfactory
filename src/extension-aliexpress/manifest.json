@@ -1,0 +1,41 @@
+{
+  "manifest_version": 3,
+  "name": "BizFactory - Import AliExpress",
+  "version": "1.0.0",
+  "description": "Scrapez les produits AliExpress et importez-les dans votre dashboard BizFactory",
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "https://www.aliexpress.com/*",
+    "https://fr.aliexpress.com/*",
+    "http://localhost:3001/*",
+    "https://*.supabase.co/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.aliexpress.com/*",
+        "https://fr.aliexpress.com/*"
+      ],
+      "js": ["content-script.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

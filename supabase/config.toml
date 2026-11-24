@@ -1,0 +1,93 @@
+# Supabase CLI configuration — project cxjjvedlfalkrtmghiqr
+project_id = "cxjjvedlfalkrtmghiqr"
+
+# Activation de licence : identité lue depuis le JWT vérifié, jamais depuis le corps.
+[functions.activate-license]
+verify_jwt = true
+
+# Fonctions 2FA administrateur : le JWT est vérifié par la passerelle Supabase.
+[functions.admin-totp]
+verify_jwt = true
+
+[functions.admin-verify]
+verify_jwt = true
+
+# L'identité est vérifiée par requireUser dans la fonction (auth système).
+[functions.aliexpress-fetch]
+verify_jwt = false
+
+# Paiements : le JWT est vérifié par la passerelle Supabase.
+[functions.create-payment-intent]
+verify_jwt = true
+
+# Confirmation serveur d'un PaymentIntent avant toute délivrance.
+[functions.confirm-payment]
+verify_jwt = true
+
+# Descriptions IA Ressel : appelée avec le token de l'utilisateur (Bearer).
+# Déclarée explicitement pour rendre la posture auditable : défaut Supabase = true.
+[functions.ressel-ai-description]
+verify_jwt = true
+
+# Extension navigateur : JWT vérifié dans la fonction + CORS limité aux origines extension.
+[functions.ressel-vinted-sync]
+verify_jwt = false
+
+# Envoi d'emails : les deux chemins sont durcis (JWT vérifié par la passerelle,
+# opération en liste blanche, destinataire/objet/HTML rendus côté serveur).
+# La désactivation live d'une fonction reste une action MANUELLE (Dashboard ou
+# CLI) : on garde les deux déployés pour qu'aucun ancien endpoint ne serve
+# l'ancien code vulnérable.
+[functions.send-email-secure]
+verify_jwt = true
+
+[functions.send-email]
+verify_jwt = true
+
+# Paiements : le JWT est vérifié par la passerelle Supabase.
+[functions.stripe-checkout]
+verify_jwt = true
+
+# Confirmation waitlist : visiteur anonyme légitime. Identité remplacée par
+# limite de débit sur IP hashée + vérification que l'adresse est inscrite.
+[functions.waitlist-welcome]
+verify_jwt = false
+
+# Commande vitrine : visiteur anonyme légitime, preuve de paiement vérifiée côté serveur.
+[functions.place-order]
+verify_jwt = false
+
+# L’identité du marchand est vérifiée par requireUser dans la fonction.
+[functions.conversion-suggest]
+verify_jwt = false
+
+# Webhooks Stripe : authentifiés par signature (STRIPE_WEBHOOK_SECRET), pas par JWT.
+# Les deux chemins exécutent le même traitement durci.
+[functions.stripe-webhook]
+verify_jwt = false
+
+[functions.stripe-webhook-secure]
+verify_jwt = false
+
+# Vitrine publique : aucun JWT, visiteurs anonymes.
+[functions.storefront]
+verify_jwt = false
+
+# Fonctions appelées uniquement via invokeEdge (JWT automatique).
+# Déclarées explicitement pour rendre la posture auditable : défaut Supabase = true.
+[functions.admin-2fa-secure]
+verify_jwt = true
+
+# send-email-secure est déclaré plus haut avec les deux fonctions email.
+
+[functions.bizia-generate-image]
+verify_jwt = true
+
+[functions.bizia-generate-store]
+verify_jwt = true
+
+[functions.builder-deploy]
+verify_jwt = true
+
+[functions.builder-sandbox]
+verify_jwt = true
