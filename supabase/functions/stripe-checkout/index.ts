@@ -1,8 +1,9 @@
 /**
  * Création d'une session Checkout abonnement — version durcie.
  *
- * Le navigateur ne transmet qu'un nom de plan fermé. Identité, remise, tarif
- * récurrent et URLs de retour sont établis côté serveur après vérification JWT.
+ * Le navigateur transmet un nom de plan fermé. L'ancien corps `{ priceId }`
+ * reste accepté uniquement si ce prix figure dans la liste serveur. Identité,
+ * remise, tarif récurrent et URLs sont établis côté serveur après vérification JWT.
  */
 import Stripe from "npm:stripe@14.25.0";
 import { serve } from "https://deno.land/std@0.192.0/http/server.ts";
@@ -24,8 +25,12 @@ import {
   PLAN_LABELS,
   userHasEarlyAccess,
 } from "../_shared/checkout.ts";
+import { resolvePlanFromPriceId, type StripePriceIds } from "../_shared/stripe_plans.ts";
 
-const bodySchema = z.object({ plan: z.enum(["starter", "pro", "enterprise"]) });
+const bodySchema = z.union([
+  z.object({ plan: z.enum(["starter", "pro", "enterprise"]) }).strict(),
+  z.object({ priceId: z.string().min(1) }).strict(),
+]);
 
 function getStripe(): Stripe {
   const key = (Deno.env.get("STRIPE_SECRET_KEY") || "").trim();
@@ -57,7 +62,17 @@ serve(async (req) => {
   try {
     requireMethod(req);
     const { userId, supabase } = await requireUser(req);
-    const { plan } = await parseBody(req, bodySchema);
+    const request = await parseBody(req, bodySchema);
+    const legacyRequest = "priceId" in request;
+    const configuredPrices: StripePriceIds = {
+      starter: Deno.env.get("STRIPE_STARTER_PRICE_ID") || "",
+      pro: Deno.env.get("STRIPE_PRO_PRICE_ID") || "",
+      enterprise: Deno.env.get("STRIPE_ENTERPRISE_PRICE_ID") || "",
+    };
+    const plan = legacyRequest
+      ? resolvePlanFromPriceId(request.priceId, configuredPrices)
+      : request.plan;
+    if (!plan) throw new HttpError(400, "invalid_price", "Offre inconnue");
     const service = createServiceClient();
     await enforceRateLimit(service, userId, "payment");
 
@@ -88,8 +103,10 @@ serve(async (req) => {
       customer_email: profile.email,
       client_reference_id: userId,
       metadata: { user_id: userId, plan, early_access: String(earlyAccess) },
-      success_url: `${origin}/pricing?checkout=subscription_pending`,
-      cancel_url: `${origin}/plan-checkout/${plan}?checkout=cancelled`,
+      success_url: legacyRequest
+        ? `${origin}/settings?session_id={CHECKOUT_SESSION_ID}`
+        : `${origin}/pricing?checkout=subscription_pending`,
+      cancel_url: legacyRequest ? `${origin}/pricing` : `${origin}/plan-checkout/${plan}?checkout=cancelled`,
       subscription_data: { metadata: { user_id: userId, plan, early_access: String(earlyAccess) } },
     });
     return jsonResponse({ sessionId: session.id, url: session.url, amount });
