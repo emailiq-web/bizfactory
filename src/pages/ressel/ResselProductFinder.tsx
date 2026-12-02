@@ -1,14 +1,14 @@
 import { useMemo, useState } from "react";
 import { m } from "framer-motion";
 import {
-  Sparkles, Search, ShoppingBag, Star, Loader2, ArrowUp, Zap,
+  Sparkles, Search, Loader2,
   PackagePlus, Info, CheckCircle2, AlertTriangle, ExternalLink,
 } from "lucide-react";
 import { GlassCard } from "../../components/GlassCard";
 import { Input } from "../../components/ui/input";
 import RegisterPurchaseDialog, { type PurchasePrefill } from "../../components/ressel/RegisterPurchaseDialog";
 import { cn } from "../../lib/utils";
-import { useResselProductFinder } from "../../lib/queries";
+import { useScrapedProducts } from "../../lib/queries";
 import {
   analyseAnnonce, formatCents, ORIGIN_LABELS,
   type VeilleOrigin, type WatchAdInput,
@@ -33,24 +33,75 @@ const emptyAd: WatchAdInput = {
   platform: "Vinted",
 };
 
+type ScrapedListing = {
+  id: string;
+  brand: string | null;
+  model: string | null;
+  category: string | null;
+  price: number | null;
+  currency: string | null;
+  best_offer: number | null;
+  source_channel: string;
+  source_url: string;
+  scraped_at: string;
+  condition: string | null;
+  description: string | null;
+  raw_text: string | null;
+  images: string[] | null;
+  tags: string[] | null;
+};
+
+const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const nicheKeywords: Record<string, string[]> = {
+  Tech: ["tech", "electronique", "informatique"],
+  Mode: ["mode", "vetement", "fashion"],
+  Maison: ["maison", "home", "decoration"],
+  Sport: ["sport", "fitness"],
+  Beauté: ["beaute", "beauty", "cosmetique"],
+  Animaux: ["animaux", "animal", "pet"],
+  Bijoux: ["bijou", "jewelry"],
+  "Kids & Baby": ["kids", "baby", "enfant", "bebe"],
+};
+
+function displayPrice(value: number | null, currency: string | null) {
+  if (value == null || !Number.isFinite(Number(value))) return "Prix non indiqué";
+  const code = currency?.toUpperCase() || "";
+  if (!/^[A-Z]{3}$/.test(code)) {
+    return `${new Intl.NumberFormat("fr-FR").format(Number(value))} (devise non renseignée)`;
+  }
+  return new Intl.NumberFormat("fr-FR", { style: "currency", currency: code }).format(Number(value));
+}
+
 export default function ResselProductFinder() {
   const [niche, setNiche] = useState("Toutes");
   const [search, setSearch] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [results, setResults] = useState<any[] | null>(null);
+  const [searched, setSearched] = useState(false);
   const [ad, setAd] = useState<WatchAdInput>(emptyAd);
   const [purchaseOpen, setPurchaseOpen] = useState(false);
   const [prefill, setPrefill] = useState<PurchasePrefill | null>(null);
-  const { refetch } = useResselProductFinder();
+  const { data: scrapedProducts = [], isLoading, isFetching, isError, refetch } = useScrapedProducts({ limit: 500 });
 
   const analysis = useMemo(() => analyseAnnonce(ad), [ad]);
+  const results = useMemo(() => {
+    if (!searched) return [];
+    const text = normalize(search.trim());
+    const terms = text.split(/\s+/).filter(Boolean);
+    const categoryTerms = nicheKeywords[niche] || [];
+    return (scrapedProducts as ScrapedListing[]).filter((product) => {
+      const searchable = normalize([
+        product.brand, product.model, product.category, product.description,
+        product.raw_text, ...(product.tags || []),
+      ].filter(Boolean).join(" "));
+      const searchMatches = terms.every((term) => searchable.includes(term));
+      const categoryMatches = niche === "Toutes" || categoryTerms.some((term) => searchable.includes(term));
+      return searchMatches && categoryMatches;
+    });
+  }, [searched, search, niche, scrapedProducts]);
   const set = (patch: Partial<WatchAdInput>) => setAd((current) => ({ ...current, ...patch }));
 
   const handleSearch = async () => {
-    setLoading(true);
-    const { data } = await refetch();
-    setResults(data || []);
-    setLoading(false);
+    setSearched(true);
+    await refetch();
   };
 
   const openPurchase = () => {
@@ -62,8 +113,8 @@ export default function ResselProductFinder() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-grotesk text-2xl font-bold text-foreground">Product Finder IA</h1>
-        <p className="text-foreground/60 text-sm mt-1">Trouvez les meilleurs produits à revendre avec l'intelligence artificielle</p>
+        <h1 className="font-grotesk text-2xl font-bold text-foreground">Recherche d’annonces</h1>
+        <p className="text-foreground/60 text-sm mt-1">Filtrez les annonces enregistrées par vos sources de veille</p>
         <a href={import.meta.env.BASE_URL + "extensions/ressel-veille.zip"} download="ressel-veille.zip"
           className="mt-3 inline-flex items-center gap-1.5 text-sm font-medium text-emerald-400 underline underline-offset-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 rounded"
         >
@@ -201,74 +252,65 @@ export default function ResselProductFinder() {
           </div>
           <button
             onClick={handleSearch}
-            disabled={loading}
+            disabled={isFetching}
             className="px-6 py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 disabled:opacity-50 text-sm font-medium flex items-center gap-2 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
           >
-            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-            {loading ? "Analyse..." : "Rechercher"}
+            {isFetching ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
+            {isFetching ? "Chargement…" : "Rechercher"}
           </button>
         </div>
       </GlassCard>
 
-      {/* Results */}
-      {results && (
+      {isError && searched && <div role="alert"><GlassCard className="p-4 border-red-500/20 text-sm text-red-300">Impossible de charger les annonces de veille. Vérifiez la connexion puis réessayez.</GlassCard></div>}
+
+      {(isLoading || (isFetching && searched)) && <div role="status" className="flex items-center justify-center gap-2 py-8 text-sm text-foreground/50"><Loader2 className="w-4 h-4 animate-spin" />Chargement des annonces enregistrées…</div>}
+
+      {/* Real scraped listings */}
+      {searched && !isLoading && !isFetching && !isError && results.length > 0 && (
         <m.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
           <div className="flex items-center justify-between mb-4">
             <p className="text-sm text-foreground/50">
-              <span className="text-foreground font-medium">{results.length}</span> produits trouvés
+              <span className="text-foreground font-medium">{results.length}</span> annonces parmi les 500 plus récentes
             </p>
-            <div className="flex items-center gap-1.5 text-[10px] text-foreground/50">
-              <Zap className="w-3 h-3 text-amber-400" /> Estimé par IA — pas une vente confirmée
-            </div>
+            <span className="text-[10px] text-foreground/50">Prix affichés dans les annonces, pas des ventes confirmées</span>
           </div>
           <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-3">
             {results.map((p, i) => (
               <m.div
-                key={p.name}
+                key={p.id}
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: i * 0.05 }}
               >
                 <GlassCard className="p-4 hover:border-emerald-500/20 transition-colors">
                   <div className="flex items-start justify-between mb-3">
-                    <span className="text-3xl">{p.image}</span>
-                    <span className={cn(
-                      "flex items-center gap-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded-full",
-                      "bg-emerald-500/10 text-emerald-400"
-                    )}>
-                      <ArrowUp className="w-2.5 h-2.5" /> +{p.trend}%
-                    </span>
+                    <span className="text-3xl">{p.images?.length ? "📦" : "🔎"}</span>
+                    <span className="text-[10px] text-foreground/45">{p.condition || p.category || "État non renseigné"}</span>
                   </div>
-                  <h3 className="text-sm font-medium text-foreground">{p.name}</h3>
-                  <div className="flex items-center gap-2 mt-1.5">
-                    <span className="text-[11px] text-foreground/50">Coût: <strong className="text-foreground/60">${p.costPrice.toFixed(2)}</strong></span>
-                    <span className="text-foreground/20">→</span>
-                    <span className="text-[11px] text-emerald-400">Revente: <strong>${p.sellPrice.toFixed(2)}</strong></span>
-                  </div>
-                  <div className="flex items-center justify-between mt-3 pt-3 border-t border-foreground/[0.06]">
-                    <div className="flex items-center gap-2 text-[10px] text-foreground/60">
-                      <ShoppingBag className="w-3 h-3" /> {p.platform}
-                      <span className="flex items-center gap-0.5"><Star className="w-3 h-3 text-amber-400" /> {p.rating}</span>
-                    </div>
-                    <span className="text-[10px] font-bold text-emerald-400">Marge {p.margin}%</span>
-                  </div>
+                  <h3 className="text-sm font-medium text-foreground">{[p.brand, p.model].filter(Boolean).join(" ") || "Annonce sans titre"}</h3>
+                  {p.category && <p className="text-[11px] text-foreground/45 mt-1">{p.category}</p>}
+                  <p className="text-sm font-semibold text-emerald-300 mt-2">Prix affiché : {displayPrice(p.best_offer ?? p.price, p.currency)}</p>
+                  <p className="text-[10px] text-foreground/45 mt-2">Source : {p.source_channel} · relevée le {new Date(p.scraped_at).toLocaleDateString("fr-FR")}</p>
+                  {p.source_url && <a href={p.source_url} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-[10px] text-sky-400 hover:text-sky-300">Voir l’annonce source <ExternalLink className="w-3 h-3" /></a>}
                   <button
                     type="button"
                     onClick={() => {
+                      const observedPrice = Number(p.best_offer ?? p.price);
+                      const title = [p.brand, p.model].filter(Boolean).join(" ") || "Annonce repérée";
                       setPrefill({
-                        name: p.name,
-                        costPrice: Number(p.costPrice) || null,
+                        name: title,
+                        costPrice: p.currency?.toUpperCase() === "EUR" && Number.isFinite(observedPrice) && observedPrice > 0 ? observedPrice : null,
                         extraFees: null,
-                        sellPrice: Number(p.sellPrice) || null,
-                        platform: String(p.platform || "Estimation IA"),
-                        note: `Estimation IA : coût ${p.costPrice} $, revente ${p.sellPrice} $. Vérifiez le prix réel en euros avant d'enregistrer.`,
+                        sellPrice: null,
+                        platform: String(p.source_channel || "Source de veille"),
+                        note: `Prix relevé dans l’annonce : ${displayPrice(p.best_offer ?? p.price, p.currency)}. ${p.currency?.toUpperCase() !== "EUR" ? "Devise non confirmée en euros : saisissez le montant réellement payé en euros. " : ""}Ce n’est ni le prix payé ni une estimation de revente ; confirmez le prix final avant d’enregistrer l’achat. Source : ${p.source_url || p.source_channel}.`,
                         noteKind: "estimation",
                       });
                       setPurchaseOpen(true);
                     }}
                     className="mt-3 w-full px-3 py-2 rounded-lg border border-foreground/10 text-[11px] font-medium text-foreground/70 hover:bg-foreground/[0.05] focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
                   >
-                    Enregistrer comme achat estimé
+                    Préparer une fiche d’achat
                   </button>
                 </GlassCard>
               </m.div>
@@ -278,15 +320,22 @@ export default function ResselProductFinder() {
       )}
 
       {/* Empty state */}
-      {!results && !loading && (
+      {!searched && !isLoading && (
         <div className="text-center py-16">
           <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-emerald-500/10 to-teal-500/10 border border-foreground/10 flex items-center justify-center mx-auto mb-4">
             <Sparkles className="w-8 h-8 text-emerald-400/60" />
           </div>
-          <h3 className="text-lg font-semibold text-foreground/70">Recherchez des produits</h3>
+          <h3 className="text-lg font-semibold text-foreground/70">Recherchez dans la veille enregistrée</h3>
           <p className="text-sm text-foreground/50 mt-1 max-w-md mx-auto">
-            L'IA analyse les tendances du marché pour vous suggérer les produits les plus rentables à revendre.
+            Les annonces disponibles dépendent des sources configurées. Cette page ne calcule pas les tendances ni les prix de revente.
           </p>
+        </div>
+      )}
+
+      {searched && !isLoading && !isFetching && !isError && results.length === 0 && (
+        <div className="text-center py-12">
+          <h3 className="text-base font-semibold text-foreground/70">Aucune annonce correspondante</h3>
+          <p className="text-sm text-foreground/50 mt-1">Aucune des 500 annonces les plus récentes ne correspond à ces filtres. Vérifiez les sources de veille ou modifiez la recherche.</p>
         </div>
       )}
 

@@ -83,6 +83,29 @@ export function expectedAmountCents(
   return hasEarlyAccess ? Math.round(base * (1 - EARLY_ACCESS_DISCOUNT_RATE)) : base;
 }
 
+/** Valide le vrai prix récurrent avant que le webhook accorde un abonnement. */
+export function verifiedRecurringPlan(input: {
+  plan: string | null | undefined;
+  earlyAccess: string | null | undefined;
+  currency: string | null | undefined;
+  interval: string | null | undefined;
+  intervalCount: number | null | undefined;
+  unitAmount: number | null | undefined;
+}): "starter" | "pro" | "enterprise" | null {
+  const { plan } = input;
+  if (plan !== "starter" && plan !== "pro" && plan !== "enterprise") return null;
+  // Les anciens abonnements créés avant la remise n'ont pas ce champ.
+  const earlyAccess = input.earlyAccess ?? "false";
+  if (earlyAccess !== "true" && earlyAccess !== "false") return null;
+  if (input.currency !== "eur" || input.interval !== "month" ||
+      (input.intervalCount ?? 1) !== 1) return null;
+  try {
+    return input.unitAmount === expectedAmountCents(FLOW_PLAN, plan, earlyAccess === "true") ? plan : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Compare un PaymentIntent Stripe au montant et aux métadonnées attendus. */
 export function verifyPaymentIntent(input: {
   flow: CheckoutInput["flow"];

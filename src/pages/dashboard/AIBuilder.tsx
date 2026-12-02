@@ -10,10 +10,11 @@ import { cn, formatPrice } from "../../lib/utils";
 import { saveStoreCatalog, CatalogError, type CatalogProductInput, type CatalogStoreInput, type SavedCatalogStore } from "../../lib/storeCatalog";
 import { publishAndVerifyStore, PublicationError } from "../../lib/storePublication";
 import { TypingDots, GenerationAnimation } from "../../components/ui/generation-animation";
+import { invokeEdge } from "../../lib/edge";
 
 type Message = {
   id: string;
-  role: "ai" | "user";
+  role: "assistant" | "user";
   text: string;
 };
 
@@ -35,33 +36,6 @@ const COLOR_SCHEMES = [
   { name: "Amber & Orange", primary: "#d97706", secondary: "#f97316" },
   { name: "Emerald & Green", primary: "#059669", secondary: "#10b981" },
 ];
-
-function generateMockProducts(niche: string, count: number): CatalogProductInput[] {
-  const names: Record<string, string[]> = {
-    Fashion: ["Urban Hoodie", "Slim Cargo", "Varsity Jacket", "Denim Jeans", "Graphic Tee", "Windbreaker", "Bucket Hat", "Chain Necklace"],
-    Tech: ["Bluetooth Speaker", "USB-C Hub", "Wireless Mouse", "LED Strip", "Power Bank", "Smart Plug", "Cable Organizer", "Phone Stand"],
-    Wellness: ["Huile Essentielle", "Baume Lèvres", "Sérum Vitamine C", "Bougies Spa", "Rouleau Massage", "Infuseur Thé", "Carafe Filtrante", "Huile Massage"],
-    Home: ["Vase Céramique", "Cadre Photo", "Coussin Déco", "Bougie Parfumée", "Set de Table", "Plante Artificielle", "Lampe Design", "Miroir Mural"],
-    Food: ["Huile d'Olive", "Épices Bio", "Miel de Montagne", "Thé Vert", "Chocolat Noir", "Confiture Artisanale", "Pâtes Bio", "Vinaigre Balsamique"],
-    Sports: ["Bouteille Sport", "Tapis Yoga", "Bandes Élastiques", "Sac de Sport", " Gourde Isotherme", "Corde à Sauter", "Stop Sweat", "Brassard Téléphone"],
-  };
-  const items = names[niche] || names.Fashion;
-  // Aucun identifiant de boutique / produit : la RPC les génère côté base.
-  return Array.from({ length: Math.min(count, items.length) }, (_, i) => ({
-    name: items[i],
-    description: `Produit ${niche} de qualité premium — ${items[i].toLowerCase()}`,
-    price: Math.floor(Math.random() * 80) + 15,
-    compare_at_price: Math.random() > 0.6 ? Math.floor(Math.random() * 40) + 50 : undefined,
-    category: niche,
-    image_url: "",
-    stock: Math.floor(Math.random() * 100) + 10,
-    sku: `${niche.slice(0, 3).toUpperCase()}-${String(i + 1).padStart(3, "0")}`,
-    ai_generated: true,
-    is_physical: true,
-    weight: Math.random() * 0.5 + 0.1,
-    tags: [niche.toLowerCase(), items[i].toLowerCase().replace(/\s+/g, "-")],
-  }));
-}
 
 function buildDraftStore(
   niche: string,
@@ -94,7 +68,7 @@ export default function AIBuilder() {
 
   const [step, setStep] = useState<Step>("welcome");
   const [messages, setMessages] = useState<Message[]>([
-    { id: genId(), role: "ai", text: "👋 Bienvenue sur l'AI Site Builder ! Je vais vous guider pas à pas pour créer votre boutique en ligne.\n\nQuel type de boutique souhaitez-vous créer ?" },
+    { id: genId(), role: "assistant", text: "👋 Bienvenue ! Je vais vous guider pas à pas pour préparer votre boutique en ligne.\n\nQuel type de boutique souhaitez-vous créer ?" },
   ]);
   const [input, setInput] = useState("");
   const [thinking, setThinking] = useState(false);
@@ -118,16 +92,59 @@ export default function AIBuilder() {
 
   useEffect(() => { chatEndRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages]);
 
-  const addMessage = (role: "ai" | "user", text: string) => {
+  const addMessage = (role: "assistant" | "user", text: string) => {
     setMessages((prev) => [...prev, { id: genId(), role, text }]);
   };
 
-  const simulateAIResponse = (text: string, delay = 800) => {
+  const showGuidance = (text: string, delay = 500) => {
     setThinking(true);
     setTimeout(() => {
-      addMessage("ai", text);
+      addMessage("assistant", text);
       setThinking(false);
     }, delay);
+  };
+
+  const generateCatalog = async (count: number, addCountMessage = true) => {
+    if (thinking) return;
+    setProductsCount(count);
+    setThinking(true);
+    setSaveError(null);
+    if (addCountMessage) addMessage("user", String(count));
+    try {
+      const result = await invokeEdge<{ products: Array<{ name: string; description: string; priceEur: number; category: string; tags: string[] }> }>("builder-generate-catalog", {
+        niche,
+        brandName,
+        count,
+        colors: { primary: colorScheme.primary, secondary: colorScheme.secondary },
+      });
+      const products: CatalogProductInput[] = result.products.map((product, index) => ({
+        name: product.name,
+        description: product.description,
+        price: product.priceEur,
+        category: product.category,
+        image_url: "",
+        stock: 0,
+        sku: `${niche.slice(0, 3).toUpperCase()}-${String(index + 1).padStart(3, "0")}`,
+        ai_generated: true,
+        is_physical: true,
+        tags: product.tags,
+      }));
+      const taglines: Record<string, string> = { Fashion: "Style réinventé", Tech: "L’innovation au quotidien", Wellness: "Prenez soin de vous", Home: "Votre intérieur, votre style", Food: "Saveurs à découvrir", Sports: "Repoussez vos limites" };
+      const tagline = taglines[niche] || "Une sélection à votre image";
+      const description = `Boutique ${niche} — ${tagline}`;
+      setGeneratedProducts(products);
+      setTagline(tagline);
+      setDesc(description);
+      setGeneratedStore(buildDraftStore(niche, brandName, tagline, description, colorScheme));
+      setStep("preview");
+      addMessage("assistant", `J’ai préparé ${products.length} idées de produits pour **${brandName}**. Les prix sont des suggestions à vérifier, les stocks sont à zéro et les images sont à ajouter. Relis et modifie le catalogue avant de l’enregistrer.`);
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : "Génération indisponible, réessayez.";
+      addMessage("assistant", `La génération du catalogue a échoué : ${message}`);
+      toast("error", "Génération impossible", message);
+    } finally {
+      setThinking(false);
+    }
   };
 
   const handleSend = async () => {
@@ -141,40 +158,29 @@ export default function AIBuilder() {
       if (match) {
         setNiche(match.niche);
         setStep("brand");
-        simulateAIResponse(`Super ! ${match.emoji} **${match.niche}** est un excellent choix.\n\nQuel nom souhaitez-vous donner à votre boutique ?`);
+        showGuidance(`Super ! ${match.emoji} **${match.niche}** est un excellent choix.\n\nQuel nom souhaitez-vous donner à votre boutique ?`);
       } else {
-        simulateAIResponse(`Je n'ai pas reconnu ce type. Choisissez parmi : ${STORE_TEMPLATES.map((t) => t.niche).join(", ")}`);
+        showGuidance(`Je n'ai pas reconnu ce type. Choisissez parmi : ${STORE_TEMPLATES.map((t) => t.niche).join(", ")}`);
       }
     } else if (step === "brand") {
       setBrandName(userMsg);
       setStep("colors");
-      simulateAIResponse(`**${userMsg}** — j'adore ! 🎯\n\nChoisissez maintenant une palette de couleurs pour votre boutique :`);
+      showGuidance(`**${userMsg}** — j'adore ! 🎯\n\nChoisissez maintenant une palette de couleurs pour votre boutique :`);
     } else if (step === "colors") {
       const idx = parseInt(userMsg) - 1;
       if (idx >= 0 && idx < COLOR_SCHEMES.length) {
         setColorScheme(COLOR_SCHEMES[idx]);
         setStep("products");
-        simulateAIResponse(`Super palette ! 🎨\n\nCombien de produits voulez-vous générer ? (4, 8, 12 ou 16)`);
+        showGuidance(`Super palette ! 🎨\n\nCombien de produits voulez-vous générer ? (4, 8, 12 ou 16)`);
       } else {
-        simulateAIResponse(`Tapez le numéro correspondant (1-${COLOR_SCHEMES.length})`);
+        showGuidance(`Tapez le numéro correspondant (1-${COLOR_SCHEMES.length})`);
       }
     } else if (step === "products") {
       const count = parseInt(userMsg);
       if ([4, 8, 12, 16].includes(count)) {
-        setProductsCount(count);
-        setStep("preview");
-        const prods = generateMockProducts(niche, count);
-        setGeneratedProducts(prods);
-        const taglines: Record<string, string> = { Fashion: "Style réinventé", Tech: "L'innovation au quotidien", Wellness: "Prenez soin de vous", Home: "Votre intérieur, votre style", Food: "Saveurs d'exception", Sports: "Repoussez vos limites" };
-        const t = taglines[niche] || "Boutique premium";
-        setTagline(t);
-        setDesc(`Boutique ${niche} premium — ${t}`);
-        setGeneratedStore(buildDraftStore(niche, brandName, t, `Boutique ${niche} premium — ${t}`, colorScheme));
-        setTimeout(() => {
-          addMessage("ai", `**${brandName}** : aperçu généré localement avec **${count} produits** et la palette ${colorScheme.name}.\n\nRien n'est encore enregistré. Cliquez sur **Enregistrer le catalogue** pour créer la boutique et ses produits.`);
-        }, 600);
+        await generateCatalog(count, false);
       } else {
-        simulateAIResponse(`Choisissez 4, 8, 12 ou 16 produits.`);
+        showGuidance(`Choisissez 4, 8, 12 ou 16 produits.`);
       }
     }
   };
@@ -200,13 +206,13 @@ export default function AIBuilder() {
       setSavedStore(saved.store);
       setGeneratedProducts(saved.products);
       setStep("done");
-      addMessage("ai", `✅ **${saved.store.name}** est enregistrée comme brouillon (${saved.store.subdomain}).\n\n${saved.products.length} produits sont enregistrés. Publiez la boutique pour obtenir un lien public vérifié.`);
+      addMessage("assistant", `✅ **${saved.store.name}** est enregistrée comme brouillon (${saved.store.subdomain}).\n\n${saved.products.length} produits sont enregistrés. Publiez la boutique pour obtenir un lien public vérifié.`);
       toast("success", "Catalogue enregistré", `${saved.products.length} produits enregistrés pour ${saved.store.name}.`);
     } catch (e) {
       const message = e instanceof CatalogError ? e.message : "Enregistrement impossible, réessayez";
       setSaveError(message);
       setStep("preview");
-      addMessage("ai", `❌ Enregistrement impossible : ${message}\n\nVotre brief et vos produits sont conservés. Réessayez.`);
+      addMessage("assistant", `❌ Enregistrement impossible : ${message}\n\nVotre brief et vos produits sont conservés. Réessayez.`);
       toast("error", "Erreur", message);
     } finally {
       setSaving(false);
@@ -222,12 +228,12 @@ export default function AIBuilder() {
     try {
       const url = await publishAndVerifyStore(savedStore.id);
       setPublishedUrl(url);
-      addMessage("ai", `🚀 **${savedStore.name}** est en ligne : sa vitrine publique a été lue avec succès.`);
+      addMessage("assistant", `🚀 **${savedStore.name}** est en ligne : sa vitrine publique a été lue avec succès.`);
       toast("success", "Boutique en ligne", "Le lien public a été vérifié.");
     } catch (e) {
       const message = e instanceof PublicationError ? e.message : "Publication impossible, réessayez";
       setPublishError(message);
-      addMessage("ai", `⚠️ Publication non confirmée : ${message}\n\nVotre catalogue reste enregistré, réessayez.`);
+      addMessage("assistant", `⚠️ Publication non confirmée : ${message}\n\nVotre catalogue reste enregistré, réessayez.`);
     } finally {
       setPublishing(false);
     }
@@ -235,7 +241,7 @@ export default function AIBuilder() {
 
   const resetBuilder = () => {
     setStep("welcome");
-    setMessages([{ id: genId(), role: "ai", text: "👋 Bienvenue sur l'AI Site Builder ! Je vais vous guider pas à pas pour créer votre boutique en ligne.\n\nQuel type de boutique souhaitez-vous créer ?" }]);
+    setMessages([{ id: genId(), role: "assistant", text: "👋 Bienvenue ! Je vais vous guider pas à pas pour préparer votre boutique en ligne.\n\nQuel type de boutique souhaitez-vous créer ?" }]);
     setNiche(""); setBrandName(""); setTagline(""); setDesc(""); setColorScheme(COLOR_SCHEMES[0]); setProductsCount(8); setGeneratedProducts([]); setGeneratedStore(null); setSavedStore(null); setSaveError(null);
     setPublishing(false); setPublishedUrl(null); setPublishError(null);
   };
@@ -248,8 +254,8 @@ export default function AIBuilder() {
             <Sparkles className="w-5 h-5 text-purple-400" />
           </div>
           <div className="flex-1">
-            <h1 className="font-grotesk text-2xl font-bold">AI Site Builder</h1>
-            <p className="text-foreground/50 text-sm">Créez votre boutique en discutant avec l'IA</p>
+            <h1 className="font-grotesk text-2xl font-bold">Assistant de création de boutique</h1>
+            <p className="text-foreground/50 text-sm">Parcours guidé avec des idées de produits générées par IA</p>
           </div>
           {step === "done" && (
             <div className="flex gap-2">
@@ -290,7 +296,7 @@ export default function AIBuilder() {
             {step === "welcome" && !thinking && (
               <m.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="grid grid-cols-2 sm:grid-cols-3 gap-2 mt-2">
                 {STORE_TEMPLATES.map((t) => (
-                  <button key={t.niche} onClick={() => { setNiche(t.niche); setStep("brand"); addMessage("user", t.niche); simulateAIResponse(`Super ! ${t.emoji} **${t.niche}** est un excellent choix.\n\nQuel nom souhaitez-vous donner à votre boutique ?`); }} className="p-3 rounded-xl bg-foreground/5 hover:bg-purple-500/10 border border-foreground/10 hover:border-purple-500/30 transition-all text-left">
+                  <button key={t.niche} onClick={() => { setNiche(t.niche); setStep("brand"); addMessage("user", t.niche); showGuidance(`Super ! ${t.emoji} **${t.niche}** est un excellent choix.\n\nQuel nom souhaitez-vous donner à votre boutique ?`); }} className="p-3 rounded-xl bg-foreground/5 hover:bg-purple-500/10 border border-foreground/10 hover:border-purple-500/30 transition-all text-left">
                     <span className="text-lg">{t.emoji}</span>
                     <p className="text-sm font-medium mt-1">{t.niche}</p>
                     <p className="text-[10px] text-foreground/60">{t.desc}</p>
@@ -302,7 +308,7 @@ export default function AIBuilder() {
             {step === "colors" && !thinking && (
               <m.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="grid grid-cols-2 sm:grid-cols-3 gap-2 mt-2">
                 {COLOR_SCHEMES.map((c, i) => (
-                  <button key={c.name} onClick={() => { setColorScheme(c); setStep("products"); addMessage("user", String(i + 1)); simulateAIResponse(`Super palette ! 🎨\n\nCombien de produits voulez-vous générer ? (4, 8, 12 ou 16)`); }} className="p-3 rounded-xl bg-foreground/5 hover:bg-purple-500/10 border border-foreground/10 hover:border-purple-500/30 transition-all text-left">
+                  <button key={c.name} onClick={() => { setColorScheme(c); setStep("products"); addMessage("user", String(i + 1)); showGuidance(`Super palette ! 🎨\n\nCombien de produits voulez-vous générer ? (4, 8, 12 ou 16)`); }} className="p-3 rounded-xl bg-foreground/5 hover:bg-purple-500/10 border border-foreground/10 hover:border-purple-500/30 transition-all text-left">
                     <div className="flex gap-1.5 mb-1.5">
                       <div className="w-5 h-5 rounded-full" style={{ backgroundColor: c.primary }} />
                       <div className="w-5 h-5 rounded-full" style={{ backgroundColor: c.secondary }} />
@@ -316,7 +322,7 @@ export default function AIBuilder() {
             {step === "products" && !thinking && (
               <m.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="flex gap-2 mt-2">
                 {[4, 8, 12, 16].map((n) => (
-                  <button key={n} onClick={() => { setProductsCount(n); setStep("preview"); const prods = generateMockProducts(niche, n); setGeneratedProducts(prods); const taglines: Record<string, string> = { Fashion: "Style réinventé", Tech: "L'innovation au quotidien", Wellness: "Prenez soin de vous", Home: "Votre intérieur, votre style", Food: "Saveurs d'exception", Sports: "Repoussez vos limites" }; const t = taglines[niche] || "Boutique premium"; setTagline(t); setDesc(`Boutique ${niche} premium — ${t}`); setGeneratedStore(buildDraftStore(niche, brandName, t, `Boutique ${niche} premium — ${t}`, colorScheme)); addMessage("user", String(n)); setTimeout(() => { addMessage("ai", `**${brandName}** : aperçu généré localement avec **${n} produits** et la palette ${colorScheme.name}.\n\nRien n'est encore enregistré. Cliquez sur **Enregistrer le catalogue** pour créer la boutique et ses produits.`); }, 600); }} className="flex-1 p-3 rounded-xl bg-foreground/5 hover:bg-purple-500/10 border border-foreground/10 hover:border-purple-500/30 transition-all text-center">
+                  <button key={n} type="button" onClick={() => void generateCatalog(n)} disabled={thinking} className="flex-1 p-3 rounded-xl bg-foreground/5 hover:bg-purple-500/10 border border-foreground/10 hover:border-purple-500/30 transition-all text-center disabled:opacity-50">
                     <p className="text-lg font-bold">{n}</p>
                     <p className="text-xs text-foreground/50">produits</p>
                   </button>
@@ -354,13 +360,14 @@ export default function AIBuilder() {
             </div>
           )}
         </div>
+        {generatedStore && <p className="text-[11px] text-amber-300/80 mb-3">Prix indicatifs à vérifier. Stock initial à zéro. Ajoute des photos réelles avant publication.</p>}
 
         <GlassCard className={cn("flex-1 min-h-0 overflow-hidden transition-all", previewMode === "mobile" ? "max-w-[280px] mx-auto" : "")}>
           {!generatedStore ? (
             <div className="flex items-center justify-center h-full text-foreground/20">
               <div className="text-center">
                 <Store className="w-12 h-12 mx-auto mb-2" />
-                <p className="text-sm">Discutez avec l'IA</p>
+                <p className="text-sm">Choisissez votre brief</p>
                 <p className="text-xs">pour voir la preview</p>
               </div>
             </div>
@@ -396,7 +403,7 @@ export default function AIBuilder() {
                       <p className="text-xs font-bold mb-1" style={{ color: generatedStore.primary_color }}>{formatPrice(p.price)}</p>
                       <div className="flex flex-col gap-1">
                         <label className="text-[10px] text-foreground/60">
-                          Prix (€)
+                          Prix suggéré (€)
                           <input
                             aria-label={`Prix de ${p.name}`}
                             type="number"

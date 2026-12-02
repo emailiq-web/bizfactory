@@ -115,54 +115,73 @@ export async function saveWaitlistConfig(
   }
 }
 
-/**
- * Inscrit une adresse dans la liste d'attente côté serveur.
- *
- * Le navigateur n'est plus la source de vérité : l'e-mail est normalisé et
- * validé par la RPC `join_waitlist`, qui retourne `true` pour un nouvel
- * enregistrement comme pour un doublon. Toute erreur est propagée afin que
- * l'UI n'affiche pas une confirmation mensongère.
- */
-export async function joinWaitlist(email: string): Promise<void> {
-  const client = supabase as unknown as {
-    rpc: (
-      name: string,
-      args: { p_email: string },
-    ) => Promise<{ data: unknown; error: { message: string } | null }>;
-  };
-  const { data, error } = await client.rpc("join_waitlist", { p_email: email });
-  if (error) throw new Error(error.message || "Enregistrement impossible");
-  if (data !== true) throw new Error("Enregistrement impossible");
-}
+/** Le serveur enregistre l'adresse puis demande l'envoi à Resend. */
 
 /**
- * Demande la confirmation d'inscription à l'Edge Function dédiée.
- *
- * Le navigateur n'envoie QUE l'adresse : destinataire, objet et HTML sont
- * résolus côté serveur. L'Edge Function vérifie elle-même que l'adresse est
- * inscrite, applique une limite de débit et utilise une clé d'idempotence.
+ * Échec de la seule partie « newsletter » : l'inscription à la liste d'attente
+ * reste valide, mais le visiteur doit savoir pourquoi le second e-mail n'est
+ * pas parti (quota, service momentanément indisponible, etc.).
  */
-export async function sendWaitlistWelcome(email: string): Promise<void> {
-  const normalized = email.trim().toLowerCase();
-  if (!/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(normalized)) {
-    throw new Error("email_invalide");
+export type NewsletterOptInError = { code: string; message: string };
+
+const NEWSLETTER_ERROR_MESSAGES: Record<string, string> = {
+  rate_limited: "Trop de tentatives pour la newsletter. Réessayez dans une minute.",
+  not_on_waitlist:
+    "Votre inscription à la liste d'attente doit être confirmée avant l'envoi de la newsletter. Réessayez dans quelques instants.",
+  invalid_request: "Vérifiez votre adresse e-mail.",
+  email_unavailable:
+    "L'e-mail de confirmation de la newsletter n'a pas pu être envoyé. Vous pouvez réessayer.",
+  rate_unavailable:
+    "Le service newsletter est momentanément indisponible. Réessayez dans un instant.",
+  database_error:
+    "Le service newsletter est momentanément indisponible. Réessayez dans un instant.",
+};
+
+/** Message actionnable : le détail brut du serveur n'est jamais affiché. */
+export function newsletterErrorMessage(code?: string): string {
+  return (
+    (code ? NEWSLETTER_ERROR_MESSAGES[code] : undefined) ??
+    "L'e-mail de confirmation de la newsletter n'a pas pu être envoyé. Vous pouvez réessayer."
+  );
+}
+
+/** `EdgeError` porte un `code`; on le lit sans dépendre de son prototype. */
+function edgeErrorCode(error: unknown): string | undefined {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === "string" && code ? code : undefined;
+}
+
+export async function subscribeToWaitlist(
+  email: string,
+  newsletterOptIn = false,
+): Promise<{
+  confirmationAccepted: boolean;
+  newsletterConfirmationAccepted?: boolean;
+  newsletterError?: NewsletterOptInError;
+}> {
+  const result = await invokeEdge<{ registered: boolean; confirmationAccepted: boolean }>(
+    "waitlist-welcome",
+    { email: email.trim(), action: "subscribe" },
+  );
+  if (result?.registered !== true || typeof result.confirmationAccepted !== "boolean") {
+    throw new Error("Enregistrement impossible");
   }
-  await invokeEdge<{ success: boolean }>("waitlist-welcome", { email: normalized });
-}
-
-/**
- * Parcours complet : persistance puis e-mail de confirmation.
- *
- * Si l'e-mail échoue, l'inscription est tout de même enregistrée mais on ne
- * n'affiche pas de succès : l'UI doit proposer un nouvel essai, sans jamais
- * prétendre que le message a été envoyé.
- */
-export async function subscribeToWaitlist(email: string): Promise<void> {
-  await joinWaitlist(email);
+  const registration = { confirmationAccepted: result.confirmationAccepted };
+  if (!newsletterOptIn) return registration;
   try {
-    await sendWaitlistWelcome(email);
-  } catch {
-    throw new Error("EMAIL_CONFIRMATION_FAILED");
+    const newsletter = await invokeEdge<{ confirmationAccepted: boolean }>(
+      "newsletter-optin", { email: email.trim(), action: "subscribe" },
+    );
+    return { ...registration, newsletterConfirmationAccepted: newsletter.confirmationAccepted === true };
+  } catch (error) {
+    // On ne perd jamais l'inscription, mais on remonte un motif exploitable :
+    // « rien ne se passe » au clic sur « Réessayer » était le symptôme.
+    const code = edgeErrorCode(error) ?? "edge_error";
+    return {
+      ...registration,
+      newsletterConfirmationAccepted: false,
+      newsletterError: { code, message: newsletterErrorMessage(code) },
+    };
   }
 }
 

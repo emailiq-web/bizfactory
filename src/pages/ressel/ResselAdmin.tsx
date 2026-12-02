@@ -1,19 +1,23 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { m } from "framer-motion";
 import {
   ShieldCheck, Users, ShoppingCart, Key, Settings, BarChart3, Activity, Link2, AlertTriangle,
-  Database, CheckCircle, Search, CreditCard, FileText, Table, Loader2,
+  Database, Search, Table, Loader2,
 } from "lucide-react";
 import { GlassCard } from "../../components/GlassCard";
 import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/utils";
 import { useAuth } from "../../context/AuthContext";
 import { useResselPlatformConnections, useResselOrders } from "../../lib/queries";
-import { exportCSV, exportXLSX, generateInvoicePDF } from "../../lib/export";
+import { exportCSV, exportXLSX } from "../../lib/export";
 import LiveFeed from "../../components/LiveFeed";
-import PlatformConnectionsDashboard from "../../components/PlatformConnections";
-import { encryptLocal, decryptLocal } from "../../lib/crypto-local";
 import { supabase } from "../../lib/supabase";
+import { getAdminTotpStatus } from "../../lib/admin2fa";
+import { useResselMaintenance } from "../../lib/resselMaintenance";
+import { AdminSensitiveConfirm } from "../../components/AdminSensitiveConfirm";
+import { AdminVerifyModal } from "../../components/AdminVerifyModal";
+import { ResselLoadError } from "../../components/ressel/ResselLoadError";
 
 type Tab = "overview" | "users" | "connections" | "orders" | "licenses" | "analytics" | "settings" | "logs";
 
@@ -28,73 +32,7 @@ const tabs: { id: Tab; label: string; icon: typeof ShieldCheck }[] = [
   { id: "logs", label: "Journaux", icon: Activity },
 ];
 
-interface LogEntry { action: string; user: string; date: string; details: string }
-
-const RESSEL_LOGS_KEY = "bf_ressel_logs";
-const RESSEL_MAINTENANCE_KEY = "bf_ressel_maintenance";
-const RESSEL_COMMISSION_KEY = "bf_ressel_commission";
-
-async function getStoredLogs(): Promise<LogEntry[]> {
-  try {
-    const raw = localStorage.getItem(RESSEL_LOGS_KEY);
-    if (!raw) return [];
-    const decrypted = await decryptLocal(raw);
-    if (!decrypted) return [];
-    const parsed = JSON.parse(decrypted);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-async function setStoredLogs(logs: LogEntry[]): Promise<void> {
-  try {
-    const encrypted = await encryptLocal(JSON.stringify(logs));
-    localStorage.setItem(RESSEL_LOGS_KEY, encrypted);
-  } catch {
-    localStorage.setItem(RESSEL_LOGS_KEY, JSON.stringify(logs));
-  }
-}
-
-async function getStoredMaintenance(): Promise<boolean> {
-  try {
-    const raw = localStorage.getItem(RESSEL_MAINTENANCE_KEY);
-    if (!raw) return false;
-    const decrypted = await decryptLocal(raw);
-    return decrypted === "true";
-  } catch {
-    return localStorage.getItem(RESSEL_MAINTENANCE_KEY) === "true";
-  }
-}
-
-async function setStoredMaintenance(value: boolean): Promise<void> {
-  try {
-    const encrypted = await encryptLocal(String(value));
-    localStorage.setItem(RESSEL_MAINTENANCE_KEY, encrypted);
-  } catch {
-    localStorage.setItem(RESSEL_MAINTENANCE_KEY, String(value));
-  }
-}
-
-async function getStoredCommission(): Promise<string> {
-  try {
-    const raw = localStorage.getItem(RESSEL_COMMISSION_KEY);
-    if (!raw) return "0";
-    const decrypted = await decryptLocal(raw);
-    return decrypted ?? "0";
-  } catch {
-    return localStorage.getItem(RESSEL_COMMISSION_KEY) || "0";
-  }
-}
-
-async function setStoredCommission(value: string): Promise<void> {
-  try {
-    const encrypted = await encryptLocal(value);
-    localStorage.setItem(RESSEL_COMMISSION_KEY, encrypted);
-  } catch {
-    localStorage.setItem(RESSEL_COMMISSION_KEY, value);
-  }
-}
+type ResselAccount = { id: string; name: string; email: string; role: string };
 
 export default function ResselAdmin() {
   const [tab, setTab] = useState<Tab>("overview");
@@ -102,52 +40,34 @@ export default function ResselAdmin() {
   // Les métadonnées portées par le jeton sont modifiables par l'utilisateur :
   // elles ne constituent jamais une preuve d'administrateur.
   const { user, isLoading } = useAuth();
-  const [logs, setLogs] = useState<LogEntry[]>([]);
-  const [users, setUsers] = useState<any[]>([]);
-  const [, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const isAdmin = user?.role === "admin";
-
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const storedLogs = await getStoredLogs();
-      setLogs(storedLogs);
-      const all: any[] = [];
-      setUsers(all.filter((u: any) => u.subscription?.plan === "ressel" || u.role === "admin"));
-    } catch {
-      setError("Erreur lors du chargement des données");
-      setUsers([]);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => { loadData(); }, [loadData]);
-
-  const addLog = async (action: string, details: string) => {
-    const entry: LogEntry = { action, user: user?.name || "Admin", date: new Date().toLocaleString(), details };
-    const updated = [entry, ...logs].slice(0, 200);
-    setLogs(updated);
-    await setStoredLogs(updated);
-  };
-
-  const clearLogs = async () => {
-    setLogs([]);
-    await setStoredLogs([]);
-  };
+  const accounts = useQuery({
+    queryKey: ["ressel", user?.id, "admin-accounts"],
+    enabled: isAdmin,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("profiles")
+        .select("id, name, email, role").eq("role", "ressel").order("name");
+      if (error) throw error;
+      return (data ?? []) as ResselAccount[];
+    },
+  });
+  const users = accounts.data ?? [];
+  const accountsMessage = accounts.isPending
+    ? <p role="status">Chargement des comptes Ressel…</p>
+    : accounts.isError
+      ? <ResselLoadError message="Impossible de charger les comptes Ressel." retry={() => void accounts.refetch()} retrying={accounts.isFetching} />
+      : null;
 
   const renderTab = () => {
     switch (tab) {
-      case "overview": return <OverviewTab users={users} addLog={addLog} />;
-      case "users": return <UsersTab users={users} addLog={addLog} />;
+      case "overview": return accountsMessage ?? <OverviewTab users={users} />;
+      case "users": return accountsMessage ?? <UsersTab users={users} />;
       case "connections": return <ConnectionsTab />;
       case "orders": return <OrdersTab />;
       case "licenses": return <LicensesTab />;
       case "analytics": return <AnalyticsTab />;
-      case "settings": return <SettingsTab addLog={addLog} />;
-      case "logs": return <LogsTab logs={logs} clearLogs={clearLogs} />;
+      case "settings": return <SettingsTab />;
+      case "logs": return user ? <LogsTab userId={user.id} /> : null;
     }
   };
 
@@ -173,11 +93,6 @@ export default function ResselAdmin() {
 
   return (
     <div className="space-y-6">
-      {error && (
-        <div className="p-4 rounded-lg bg-red-500/10 border border-red-500/20 text-red-400 text-sm">
-          {error}
-        </div>
-      )}
       <div className="flex items-center justify-between">
         <div>
           <h1 className="font-grotesk text-2xl font-bold text-foreground flex items-center gap-2">
@@ -202,20 +117,18 @@ export default function ResselAdmin() {
   );
 }
 
-function OverviewTab({ users, addLog }: { users: any[]; addLog: (a: string, d: string) => Promise<void> }) {
-  const { data: platforms = [] } = useResselPlatformConnections();
-  const { data: ordersData = [] } = useResselOrders();
+function OverviewTab({ users }: { users: ResselAccount[] }) {
+  const platforms = useResselPlatformConnections();
+  const orders = useResselOrders();
+  const ordersData = orders.data ?? [];
   const totalUsers = users.length;
-  const activeSubs = users.filter((u: any) => u.subscription?.plan === "ressel" && u.subscription?.status === "active").length;
-  const totalConnections = platforms.filter((c: any) => c.connected).length;
+  const totalConnections = platforms.data?.filter((c) => c.connected).length;
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 gap-3">
         {[
-          { icon: Users, label: "Abonnés Ressel", value: totalUsers.toString(), color: "from-emerald-400 to-teal-500" },
-          { icon: CheckCircle, label: "Actifs", value: activeSubs.toString(), color: "from-blue-400 to-indigo-500" },
-          { icon: Link2, label: "Connexions plateformes", value: totalConnections.toString(), color: "from-violet-400 to-purple-500" },
-          { icon: CreditCard, label: "Revenu abonnements", value: `$${(totalUsers * 29.99).toFixed(0)}`, color: "from-amber-400 to-orange-500" },
+          { icon: Users, label: "Comptes avec accès Ressel", value: totalUsers.toString(), color: "from-emerald-400 to-teal-500" },
+          { icon: Link2, label: "Connexions plateformes", value: platforms.isError ? "Indisponible" : totalConnections ?? "…", color: "from-violet-400 to-purple-500" },
         ].map((s, i) => (
           <m.div key={s.label} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.06 }}>
             <GlassCard className="p-4">
@@ -231,15 +144,13 @@ function OverviewTab({ users, addLog }: { users: any[]; addLog: (a: string, d: s
       <div className="grid lg:grid-cols-2 gap-4">
         <GlassCard className="p-5">
           <h2 className="font-grotesk font-semibold text-foreground mb-3">Export</h2>
+          {orders.isError && <ResselLoadError message="Impossible de charger les commandes à exporter." retry={() => void orders.refetch()} retrying={orders.isFetching} />}
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" onClick={() => { addLog("Export", "Export CSV des abonnés Ressel"); exportCSV("ressel_users", users, ["id","email","name","role","subscription?.plan","subscription?.status"]); }}>
-              <Database className="w-3 h-3 mr-1" /> CSV Abonnés
+            <Button size="sm" variant="outline" disabled={!users.length} onClick={() => exportCSV("ressel_users", users, ["id", "email", "name", "role"])}>
+              <Database className="w-3 h-3 mr-1" /> CSV Comptes
             </Button>
-            <Button size="sm" variant="outline" onClick={() => { addLog("Export", "Export XLSX des commandes"); exportXLSX("ressel_orders", ordersData); }}>
+            <Button size="sm" variant="outline" disabled={orders.isError || !ordersData.length} onClick={() => exportXLSX("ressel_orders", ordersData)}>
               <Table className="w-3 h-3 mr-1" /> XLSX Commandes
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => { addLog("Export", "Export PDF facture"); if (ordersData[0]) generateInvoicePDF(ordersData[0]); }}>
-              <FileText className="w-3 h-3 mr-1" /> Facture PDF
             </Button>
           </div>
         </GlassCard>
@@ -251,9 +162,9 @@ function OverviewTab({ users, addLog }: { users: any[]; addLog: (a: string, d: s
   );
 }
 
-function UsersTab({ users, addLog }: { users: any[]; addLog: (a: string, d: string) => Promise<void> }) {
+function UsersTab({ users }: { users: ResselAccount[] }) {
   const [search, setSearch] = useState("");
-  const filtered = users.filter((u: any) => u.name?.toLowerCase().includes(search.toLowerCase()) || u.email?.toLowerCase().includes(search.toLowerCase()));
+  const filtered = users.filter((u) => u.name?.toLowerCase().includes(search.toLowerCase()) || u.email?.toLowerCase().includes(search.toLowerCase()));
   return (
     <GlassCard className="overflow-hidden">
       <div className="p-4 pb-0 flex flex-wrap items-center gap-3">
@@ -261,7 +172,7 @@ function UsersTab({ users, addLog }: { users: any[]; addLog: (a: string, d: stri
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-foreground/50" />
           <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Rechercher..." className="w-full bg-foreground/[0.04] border border-foreground/10 rounded-xl pl-9 pr-4 py-2 text-sm text-foreground placeholder:text-foreground/25 focus:outline-none focus:border-emerald-500/50 transition" />
         </div>
-        <Button size="sm" variant="outline" onClick={() => { addLog("Export", "Export XLSX utilisateurs"); exportXLSX("ressel_users", filtered); }}>
+        <Button size="sm" variant="outline" disabled={!filtered.length} onClick={() => exportXLSX("ressel_users", filtered)}>
           <Table className="w-3 h-3 mr-1" /> XLSX
         </Button>
       </div>
@@ -271,18 +182,15 @@ function UsersTab({ users, addLog }: { users: any[]; addLog: (a: string, d: stri
             <tr className="border-b border-foreground/[0.06] text-[11px] text-foreground/50 uppercase tracking-wider">
               <th className="text-left px-4 py-3 font-medium">Utilisateur</th>
               <th className="text-left px-4 py-3 font-medium">Email</th>
-              <th className="text-center px-4 py-3 font-medium">Plan</th>
-              <th className="text-center px-4 py-3 font-medium">Statut</th>
               <th className="text-right px-4 py-3 font-medium">Rôle</th>
             </tr>
           </thead>
           <tbody>
-            {filtered.map((u: any) => (
+            {!filtered.length && <tr><td colSpan={3} className="px-4 py-3 text-foreground/60">Aucun compte Ressel trouvé.</td></tr>}
+            {filtered.map((u) => (
               <tr key={u.id} className="border-b border-foreground/[0.04] hover:bg-foreground/[0.02]">
                 <td className="px-4 py-3 text-foreground font-medium">{u.name || "—"}</td>
                 <td className="px-4 py-3 text-foreground/60">{u.email}</td>
-                <td className="px-4 py-3 text-center"><span className="text-[10px] px-2 py-0.5 rounded bg-foreground/[0.04] text-foreground/60 border border-foreground/10">{u.subscription?.plan || "—"}</span></td>
-                <td className="px-4 py-3 text-center"><span className={cn("text-[10px] px-2 py-0.5 rounded-full border", u.subscription?.status === "active" ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20" : "bg-red-500/10 text-red-400 border-red-500/20")}>{u.subscription?.status || "inactif"}</span></td>
                 <td className="px-4 py-3 text-right"><span className={cn("text-[10px] px-2 py-0.5 rounded", u.role === "admin" ? "bg-amber-500/10 text-amber-400" : "text-foreground/60")}>{u.role}</span></td>
               </tr>
             ))}
@@ -294,27 +202,29 @@ function UsersTab({ users, addLog }: { users: any[]; addLog: (a: string, d: stri
 }
 
 function ConnectionsTab() {
-  const { data: platforms = [] } = useResselPlatformConnections();
+  const { data: platforms = [], isLoading, isError, isFetching, refetch } = useResselPlatformConnections();
+  if (isLoading) return <p role="status">Chargement des connexions…</p>;
+  if (isError) return <ResselLoadError message="Impossible de charger les connexions." retry={() => void refetch()} retrying={isFetching} />;
   return (
     <div className="space-y-4">
-      <PlatformConnectionsDashboard />
       <GlassCard className="p-5">
-        <h2 className="font-grotesk font-semibold text-foreground mb-3">Connexions legacy</h2>
+        <h2 className="font-grotesk font-semibold text-foreground mb-3">Connexions enregistrées</h2>
+        {!platforms.length && <p>Aucune connexion enregistrée.</p>}
         <div className="grid md:grid-cols-2 gap-3">
-          {platforms.map((p: any) => (
+          {platforms.map((p) => (
             <div key={p.id} className={cn("p-4 rounded-xl border", p.connected ? "border-foreground/10" : "border-foreground/5 opacity-60")}>
               <div className="flex items-center gap-3 mb-2">
                 <span className="text-xl">{p.logo}</span>
                 <div>
                   <p className="font-semibold text-foreground text-sm">{p.name}</p>
-                  <span className={cn("text-[10px] px-2 py-0.5 rounded-full border", p.syncStatus === "synced" ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20" : p.syncStatus === "error" ? "bg-red-500/10 text-red-400 border-red-500/20" : "bg-foreground/5 text-foreground/50 border-foreground/10")}>{p.syncStatus}</span>
+                  <span className={cn("text-[10px] px-2 py-0.5 rounded-full border", p.sync_status === "synced" ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20" : p.sync_status === "error" ? "bg-red-500/10 text-red-400 border-red-500/20" : "bg-foreground/5 text-foreground/50 border-foreground/10")}>{p.sync_status ?? "Non renseigné"}</span>
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-1 text-[11px] text-foreground/50">
-                <span>API: {p.apiCallsUsed}/{p.apiCallsLimit}</span>
-                <span>Annonces: {p.totalListings}</span>
-                <span>Ventes: {p.totalSales}</span>
-                <span>Sync: {p.lastSync}</span>
+                <span>API : {p.api_calls_used}/{p.api_calls_limit}</span>
+                <span>Annonces : {p.total_listings}</span>
+                <span>Ventes : {p.total_sales}</span>
+                <span>Dernière synchronisation : {p.last_sync ?? "—"}</span>
               </div>
             </div>
           ))}
@@ -325,8 +235,10 @@ function ConnectionsTab() {
 }
 
 function OrdersTab() {
-  const { data: ordersData = [] } = useResselOrders();
+  const { data: ordersData = [], isLoading, isError, isFetching, refetch } = useResselOrders();
   const [search, setSearch] = useState("");
+  if (isLoading) return <p role="status">Chargement des commandes…</p>;
+  if (isError) return <ResselLoadError message="Impossible de charger les commandes." retry={() => void refetch()} retrying={isFetching} />;
   return (
     <GlassCard className="overflow-hidden">
       <div className="p-4 pb-0">
@@ -366,24 +278,20 @@ function OrdersTab() {
 }
 
 function LicensesTab() {
-  const [keys, setKeys] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  useEffect(() => {
-    const fetchKeys = async () => {
-      try {
-        setLoading(true);
-        const { data: licenseData = [] } = await supabase.from("license_keys").select("*");
-        setKeys(licenseData ?? []);
-      } catch {
-        setKeys([]);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchKeys();
-  }, []);
-  if (loading) return <div className="p-8 text-center"><Loader2 className="w-8 h-8 animate-spin text-emerald-400" /></div>;
-  const resselKeys = keys.filter((k: any) => k.plan === "ressel" || k.plan_label?.includes("Ressel"));
+  const { user } = useAuth();
+  const licenses = useQuery({
+    queryKey: ["ressel", user?.id, "admin-licenses"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("license_keys")
+        .select("id, plan, plan_label, status, activated_at")
+        .or("plan.eq.ressel,plan_label.ilike.*Ressel*");
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+  if (licenses.isPending) return <p role="status">Chargement des licences…</p>;
+  if (licenses.isError) return <ResselLoadError message="Impossible de charger les licences." retry={() => void licenses.refetch()} retrying={licenses.isFetching} />;
+  const resselKeys = licenses.data;
   return (
     <GlassCard className="overflow-hidden">
       <div className="p-4">
@@ -393,16 +301,14 @@ function LicensesTab() {
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-foreground/[0.06] text-[11px] text-foreground/50 uppercase tracking-wider">
-              <th className="text-left px-4 py-3 font-medium">Clé</th>
               <th className="text-left px-4 py-3 font-medium">Plan</th>
               <th className="text-center px-4 py-3 font-medium">Statut</th>
               <th className="text-right px-4 py-3 font-medium">Activée le</th>
             </tr>
           </thead>
           <tbody>
-            {resselKeys.map((k: any) => (
+            {resselKeys.map((k) => (
               <tr key={k.id} className="border-b border-foreground/[0.04]">
-                <td className="px-4 py-3 font-mono text-xs text-foreground/70">{k.key?.slice(0, 20)}...</td>
                 <td className="px-4 py-3 text-foreground/60">{k.plan_label || k.plan}</td>
                 <td className="px-4 py-3 text-center"><span className={cn("text-[10px] px-2 py-0.5 rounded-full border", k.status === "active" ? "bg-emerald-500/10 text-emerald-400" : k.status === "pending" ? "bg-amber-500/10 text-amber-400" : "bg-red-500/10 text-red-400")}>{k.status}</span></td>
                 <td className="px-4 py-3 text-right text-foreground/60 text-xs">{k.activated_at ? new Date(k.activated_at).toLocaleDateString() : "—"}</td>
@@ -416,135 +322,146 @@ function LicensesTab() {
 }
 
 function AnalyticsTab() {
+  const orders = useResselOrders();
+  if (orders.isPending) return <p role="status">Chargement des commandes…</p>;
+  if (orders.isError) return <ResselLoadError message="Impossible de charger les statistiques." retry={() => void orders.refetch()} retrying={orders.isFetching} />;
+  const byPlatform = new Map<string, number>();
+  for (const order of orders.data) {
+    const platform = order.platform || "Plateforme non renseignée";
+    byPlatform.set(platform, (byPlatform.get(platform) ?? 0) + 1);
+  }
   return (
-    <div className="grid lg:grid-cols-2 gap-4">
       <GlassCard className="p-5">
-        <h2 className="font-grotesk font-semibold text-foreground mb-4">Top plateformes</h2>
+        <h2 className="font-grotesk font-semibold text-foreground mb-4">Commandes enregistrées par plateforme</h2>
+        {!byPlatform.size && <p>Aucune commande enregistrée.</p>}
         <div className="space-y-3">
-          {["Amazon", "eBay", "Vinted", "Leboncoin"].map((p) => (
+          {[...byPlatform].sort((a, b) => b[1] - a[1]).map(([p, count]) => (
             <div key={p} className="flex items-center justify-between text-sm">
               <span className="text-foreground/70">{p}</span>
-              <span className="text-foreground/60">⏳ Données en attente de sync</span>
+              <span className="text-foreground/60">{count}</span>
             </div>
           ))}
         </div>
       </GlassCard>
-      <GlassCard className="p-5">
-        <h2 className="font-grotesk font-semibold text-foreground mb-4">Revenus (30j)</h2>
-        <p className="text-3xl font-bold text-emerald-400">$0.00</p>
-        <p className="text-xs text-foreground/50 mt-1">Connectez des plateformes pour voir les revenus</p>
-      </GlassCard>
-    </div>
   );
 }
 
-function SettingsTab({ addLog }: { addLog: (a: string, d: string) => Promise<void> }) {
-  const [mode, setMode] = useState(false);
-  const [commissionRate, setCommissionRate] = useState("0");
-  const [loading, setLoading] = useState(true);
+function SettingsTab() {
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+  const maintenance = useResselMaintenance(user?.id);
+  const [change, setChange] = useState<{ expected: boolean; enabled: boolean } | null>(null);
+  const [verifyOpen, setVerifyOpen] = useState(false);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    const loadSettings = async () => {
-      const m = await getStoredMaintenance();
-      const c = await getStoredCommission();
-      setMode(m);
-      setCommissionRate(c);
-      setLoading(false);
-    };
-    loadSettings();
-  }, []);
-
-  const toggleMaintenance = async () => {
-    const next = !mode;
-    setMode(next);
-    await setStoredMaintenance(next);
-    await addLog("Maintenance", next ? "Mode maintenance activé" : "Mode maintenance désactivé");
-  };
-
-  const saveCommission = async () => {
-    await setStoredCommission(commissionRate);
-    await addLog("Commission", `Taux par défaut: ${commissionRate}%`);
-  };
-
-  if (loading) return <div className="p-8 text-center"><Loader2 className="w-8 h-8 animate-spin text-emerald-400" /></div>;
-
-  return (
-    <div className="space-y-4">
-      <GlassCard className="p-5">
-        <h2 className="font-grotesk font-semibold text-foreground mb-4">Maintenance</h2>
-        <div className="flex items-center justify-between">
-          <div>
-            <p className="text-sm text-foreground/80">Mode maintenance Ressel</p>
-            <p className="text-xs text-foreground/60">Bloque l'accès au dashboard Ressel pour les non-admins</p>
-          </div>
-          <button onClick={toggleMaintenance} className={cn("px-4 py-2 rounded-lg text-xs font-medium transition", mode ? "bg-red-500/10 text-red-400 border border-red-500/20" : "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20")}>
-            {mode ? "Activé" : "Désactivé"}
-          </button>
-        </div>
-      </GlassCard>
-      <GlassCard className="p-5">
-        <h2 className="font-grotesk font-semibold text-foreground mb-4">Commission plateforme</h2>
-        <div className="flex items-center gap-3">
-          <input value={commissionRate} onChange={(e) => setCommissionRate(e.target.value)} placeholder="0" className="w-20 bg-foreground/[0.04] border border-foreground/10 rounded-lg px-3 py-2 text-sm text-foreground text-center focus:outline-none focus:border-emerald-500/50" />
-          <span className="text-foreground/60 text-sm">% frais par défaut</span>
-          <button onClick={saveCommission} className="px-3 py-2 rounded-lg bg-emerald-500/10 text-xs text-emerald-400 border border-emerald-500/20">Sauvegarder</button>
-        </div>
-      </GlassCard>
-    </div>
-  );
-}
-
-function LogsTab({ logs, clearLogs }: { logs: LogEntry[]; clearLogs: () => void }) {
-  const exportLogs = () => {
-    const blob = new Blob([JSON.stringify(logs, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a"); a.href = url; a.download = "bizfactory-ressel-logs-backup.json"; a.click();
-    URL.revokeObjectURL(url);
-  };
-  const importLogs = () => {
-    const input = document.createElement("input"); input.type = "file"; input.accept = ".json";
-    input.onchange = async (e) => {
-      const file = (e.target as HTMLInputElement).files?.[0]; if (!file) return;
-      try {
-        const text = await file.text();
-        const data = JSON.parse(text);
-        if (!Array.isArray(data)) throw new Error("Format invalide");
-        // Validation simple : chaque entrée doit avoir action, user, date, details
-        const valid = data.every((item: any) => item && typeof item.action === "string" && typeof item.date === "string");
-        if (!valid) throw new Error("Schémas de logs invalides");
-        await clearLogs();
-        localStorage.setItem(RESSEL_LOGS_KEY, JSON.stringify(data));
-        window.location.reload();
-      } catch {
-        alert("Fichier invalide");
+  const saveMaintenance = async () => {
+    if (!change) return;
+    setBusy(true);
+    try {
+      const { data, error } = await supabase.rpc("admin_set_ressel_maintenance", {
+        p_expected: change.expected,
+        p_enabled: change.enabled,
+      });
+      if (error || data !== change.enabled) {
+        throw new Error(error?.message || "maintenance_update_failed");
       }
-    };
-    input.click();
+      queryClient.setQueryData(["ressel", user?.id, "maintenance"], change.enabled);
+      void queryClient.invalidateQueries({ queryKey: ["ressel", user?.id, "admin-audit"] });
+    } catch (err) {
+      setError(err instanceof Error && err.message === "maintenance_status_changed"
+        ? "Le réglage a changé entre-temps. Vérifiez son état avant de réessayer."
+        : "Impossible de modifier la maintenance. Réessayez avec une nouvelle vérification.");
+      void maintenance.refetch();
+    } finally {
+      setBusy(false);
+      setChange(null);
+    }
   };
+
+  const startVerification = async () => {
+    setBusy(true);
+    try {
+      const status = await getAdminTotpStatus();
+      if (!status.enabled) {
+        setError("Activez la double authentification dans l’onglet Sécurité de l’admin BizFactory.");
+        setChange(null);
+      } else if (status.verified) {
+        await saveMaintenance();
+      } else {
+        setVerifyOpen(true);
+      }
+    } catch {
+      setError("La vérification administrateur est indisponible.");
+      setChange(null);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const mode = maintenance.data;
   return (
-    <GlassCard className="p-5">
-      <div className="flex items-center justify-between mb-4">
-        <h2 className="font-grotesk font-semibold text-foreground">Logs d'activité Ressel</h2>
-        <div className="flex items-center gap-2">
-          {logs.length > 0 && <button onClick={exportLogs} className="px-3 py-1.5 rounded-lg bg-foreground/[0.04] text-xs text-foreground/60 hover:text-foreground/60">Exporter</button>}
-          <button onClick={importLogs} className="px-3 py-1.5 rounded-lg bg-foreground/[0.04] text-xs text-foreground/60 hover:text-foreground/60">Importer</button>
-          {logs.length > 0 && <button onClick={clearLogs} className="px-3 py-1.5 rounded-lg bg-foreground/[0.04] text-xs text-foreground/60 hover:text-foreground/60">Effacer</button>}
-        </div>
-      </div>
-      {logs.length === 0 ? (
-        <p className="text-sm text-foreground/50 text-center py-8">Aucune activité pour le moment</p>
-      ) : (
-        <div className="space-y-1 max-h-96 overflow-y-auto">
-          {logs.map((log, i) => (
-            <div key={i} className="flex items-start gap-3 p-2 rounded-lg hover:bg-foreground/[0.02] text-xs">
-              <span className="text-foreground/50 w-16 shrink-0">{log.date}</span>
-              <span className="text-foreground/50 w-20 shrink-0">{log.user}</span>
-              <span className="text-emerald-400 font-medium w-24 shrink-0">{log.action}</span>
-              <span className="text-foreground/60">{log.details}</span>
-            </div>
+    <GlassCard className="p-5 space-y-4">
+      <h2 className="font-grotesk font-semibold">Maintenance Ressel</h2>
+      <p className="text-sm text-foreground/70">Suspend l’accès au tableau de bord des revendeurs. Les administrateurs conservent l’accès.</p>
+      {maintenance.isError ? <ResselLoadError message="Impossible de lire l’état de la maintenance." retry={() => void maintenance.refetch()} retrying={maintenance.isFetching} />
+        : mode === undefined ? <p role="status">Chargement du réglage…</p>
+        : (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p role="status">Maintenance {mode ? "activée" : "désactivée"}.</p>
+            <Button type="button" disabled={busy || !!change} onClick={() => {
+              setError("");
+              setChange({ expected: mode, enabled: !mode });
+            }}>
+              {mode ? "Désactiver la maintenance" : "Activer la maintenance"}
+            </Button>
+          </div>
+        )}
+      {error && <p role="alert" className="text-sm">{error}</p>}
+      <AdminSensitiveConfirm
+        open={!!change && !verifyOpen && !busy}
+        title="Maintenance Ressel"
+        description={change?.enabled ? "Suspendre l’accès des revendeurs au tableau de bord Ressel ?" : "Rétablir l’accès des revendeurs au tableau de bord Ressel ?"}
+        confirmLabel="Continuer avec la vérification"
+        onConfirm={startVerification}
+        onCancel={() => setChange(null)}
+      />
+      <AdminVerifyModal
+        open={verifyOpen}
+        email={user?.email ?? ""}
+        totpOnly
+        onVerified={async () => { setVerifyOpen(false); await saveMaintenance(); }}
+        onCancel={() => { setVerifyOpen(false); setChange(null); }}
+      />
+    </GlassCard>
+  );
+}
+
+function LogsTab({ userId }: { userId: string }) {
+  const logs = useQuery({
+    queryKey: ["ressel", userId, "admin-audit"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("ressel_admin_audit")
+        .select("id, actor_name, maintenance_enabled, created_at")
+        .order("created_at", { ascending: false }).limit(200);
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+  return (
+    <GlassCard className="p-5 space-y-4">
+      <h2 className="font-grotesk font-semibold">Journal de maintenance</h2>
+      {logs.isError ? <ResselLoadError message="Impossible de charger le journal." retry={() => void logs.refetch()} retrying={logs.isFetching} />
+        : logs.isPending ? <p role="status">Chargement du journal…</p>
+        : !logs.data.length ? <p>Aucun changement de maintenance enregistré.</p>
+        : <ul className="space-y-2">
+          {logs.data.map((log) => (
+            <li key={log.id} className="text-sm">
+              <time dateTime={log.created_at}>{new Date(log.created_at).toLocaleString("fr-FR")}</time>
+              {" · "}{log.actor_name}{" · "}{log.maintenance_enabled ? "Maintenance activée" : "Maintenance désactivée"}
+            </li>
           ))}
-        </div>
-      )}
+        </ul>}
     </GlassCard>
   );
 }

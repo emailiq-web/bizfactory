@@ -62,8 +62,7 @@ Depuis votre terminal, avec les valeurs que vous détenez :
 ```powershell
 supabase secrets set OPENAI_API_KEY=... RESEND_API_KEY=... RAPIDAPI_KEY=... `
   VERCEL_TOKEN=... E2B_API_KEY=... STRIPE_SECRET_KEY=... `
-  STRIPE_WEBHOOK_SECRET=... STRIPE_STARTER_PRICE_ID=price_... `
-  STRIPE_PRO_PRICE_ID=price_... STRIPE_ENTERPRISE_PRICE_ID=price_...
+  STRIPE_WEBHOOK_SECRET=...
 .\supabase\setup\deploy-functions.ps1
 ```
 
@@ -73,8 +72,9 @@ versionnée dans `supabase/config.toml` (14 `true`, 7 `false`). Vérifier avec
 
 ## 3. Stripe live et webhook (à faire vous-même)
 
-- Remplacer les clés et price IDs de test par ceux du mode production, puis
-  reconstruire le front (`VITE_*` sont injectés au build).
+- Utiliser la clé API Stripe du mode de test/production correspondant. Les prix
+  récurrents sont établis côté serveur ; aucun ID de prix n'est configuré dans le
+  front.
 - Créer l'endpoint signé
   `https://cxjjvedlfalkrtmghiqr.supabase.co/functions/v1/stripe-webhook-secure`
   avec les 4 événements listés au § 5 du runbook, copier le *signing secret*

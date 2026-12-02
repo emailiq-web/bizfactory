@@ -5,13 +5,14 @@ import { TurnstileGate, type TurnstileGateHandle } from "../components/Turnstile
 import { isCaptchaEnabled, setPostAuthRedirect, validatePassword } from "../lib/authConfig";
 import { SignUpCard2 } from "../components/ui/sign-up-card-2";
 import { safeNextPath, useAuth } from "../context/AuthContext";
-import { EARLY_ACCESS_FOCUS_PATH, isEarlyAccessFocusActive, postSignUpPath } from "../lib/earlyAccess";
+import { isEarlyAccessFocusActive, postSignUpPath } from "../lib/earlyAccess";
 import { readCachedWaitlistConfig } from "../lib/waitlist";
 
 export default function RegisterPage() {
   const navigate = useNavigate();
   const { signUp, signInWithGoogle, signInWithApple, signInWithMicrosoft, signInWithPhone, verifyPhoneOtp } = useAuth();
   const [error, setError] = useState("");
+  const [pendingEmail, setPendingEmail] = useState("");
   const [loading, setLoading] = useState(false);
   const [captchaToken, setCaptchaToken] = useState<string>();
   const captchaRef = useRef<TurnstileGateHandle>(null);
@@ -57,8 +58,11 @@ export default function RegisterPage() {
       });
       // Sans session (confirmation e-mail à faire), l'offre affiche la marche à
       // suivre : renvoyer vers le checkout créerait une boucle connexion/inscription.
-      const verifyEmail = !sessionCreated && destination === EARLY_ACCESS_FOCUS_PATH ? email : undefined;
-      navigate(destination, { state: verifyEmail ? { verifyEmail } : undefined });
+      if (!sessionCreated) {
+        setPendingEmail(email.trim());
+        return;
+      }
+      navigate(destination);
     } catch (e) {
       // Supabase consomme le token : le widget doit en fournir un nouveau.
       captchaRef.current?.reset();
@@ -131,7 +135,19 @@ export default function RegisterPage() {
 
   return (
     <>
-      <SignUpCard2
+      {pendingEmail ? (
+        <main className="min-h-screen flex items-center justify-center bg-background px-5 py-12">
+          <div className="w-full max-w-md rounded-2xl border border-border bg-card p-8 text-center shadow-xl" role="status">
+            <h1 className="text-2xl font-semibold text-foreground">Vérifiez votre adresse e-mail</h1>
+            <p className="mt-4 text-sm text-muted-foreground">
+              Si l’inscription peut être finalisée, un lien de confirmation a été envoyé à {pendingEmail}. Vérifiez aussi vos courriers indésirables.
+            </p>
+            <button type="button" className="mt-6 rounded-lg bg-primary px-5 py-2.5 text-primary-foreground" onClick={handleSignInRedirect}>
+              Aller à la connexion
+            </button>
+          </div>
+        </main>
+      ) : <SignUpCard2
         onSignUp={handleSignUp}
         onGoogleSignUp={handleGoogleSignUp}
         onAppleSignUp={handleAppleSignUp}
@@ -140,8 +156,8 @@ export default function RegisterPage() {
         onSignIn={handleSignInRedirect}
         error={error}
         loading={loading}
-      />
-      {isCaptchaEnabled() && (
+      />}
+      {!pendingEmail && isCaptchaEnabled() && (
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 rounded-xl border border-foreground/15 bg-background/95 px-4 py-3 shadow-2xl backdrop-blur">
           <TurnstileGate ref={captchaRef} theme="light" onToken={setCaptchaToken} onError={setError} />
         </div>

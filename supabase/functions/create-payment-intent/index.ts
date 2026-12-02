@@ -28,7 +28,8 @@ import {
 const PRODUCT_ID = /^[a-z][a-z0-9_]{0,39}$/;
 
 const bodySchema = z.object({
-  flow: z.enum(["early_access", "plan", "pack"]),
+  // Les abonnements mensuels passent par Stripe Checkout, jamais par un paiement unique.
+  flow: z.enum(["early_access", "pack"]),
   productId: z.string().regex(PRODUCT_ID),
 });
 

@@ -8,14 +8,20 @@ import { useTranslation } from "../../lib/i18n";
 
 export default function ComparePacks() {
   const { t } = useTranslation();
-  const { data: packs = [] } = usePacks();
-  const [selected, setSelected] = useState<string[]>(["pack_fashion", "pack_tech"]);
+  const { data: packs = [], isLoading, isError, refetch } = usePacks();
+  const [selection, setSelection] = useState<string[] | null>(null);
+  const preferred = ["pack_fashion", "pack_tech"]
+    .filter((id) => packs.some((pack) => pack.id === id));
+  const defaults = [...new Set([...preferred, ...packs.map((pack) => pack.id)])].slice(0, 2);
+  const available = (selection ?? defaults).filter((id) => packs.some((pack) => pack.id === id));
+  const selected = available.length ? available : defaults;
+  const selectedPacks = selected.flatMap((id) => packs.filter((pack) => pack.id === id));
 
   const togglePack = (id: string) => {
     if (selected.includes(id)) {
-      if (selected.length > 1) setSelected((prev) => prev.filter((p) => p !== id));
+      if (selected.length > 1) setSelection(selected.filter((p) => p !== id));
     } else {
-      if (selected.length < 4) setSelected((prev) => [...prev, id]);
+      if (selected.length < 4) setSelection([...selected, id]);
     }
   };
 
@@ -26,12 +32,18 @@ export default function ComparePacks() {
         <p className="text-foreground/50 text-sm mt-1">{t("compare.subtitle")}</p>
       </div>
 
+      {isLoading ? <p role="status">Chargement des packs…</p>
+        : isError ? <p role="alert">Impossible de charger les packs. <button type="button" className="underline" onClick={() => void refetch()}>Réessayer</button></p>
+        : !selectedPacks.length ? <p>Aucun pack disponible à comparer.</p>
+        : <>
       <div className="flex flex-wrap gap-2 mb-8">
         {packs.map((pack) => {
           const isSel = selected.includes(pack.id);
           return (
             <button
               key={pack.id}
+              type="button"
+              aria-pressed={isSel}
               onClick={() => togglePack(pack.id)}
               className={cn(
                 "glass rounded-full px-4 py-2 text-sm transition-all flex items-center gap-2",
@@ -52,10 +64,9 @@ export default function ComparePacks() {
       <div className="overflow-x-auto">
         <div className="grid gap-6 min-w-[700px]" style={{ gridTemplateColumns: `180px repeat(${selected.length}, 1fr)` }}>
           <div className="sticky left-0" />
-          {selected.map((id) => {
-            const p = packs.find((p) => p.id === id)!;
+          {selectedPacks.map((p) => {
             return (
-              <div key={id} className="text-center">
+              <div key={p.id} className="text-center">
                 <GlassCard className="p-5 border-purple-500/30">
                   <Badge className="mb-2">{p.badge}</Badge>
                   <h3 className="font-grotesk font-semibold text-lg">{p.name}</h3>
@@ -73,19 +84,18 @@ export default function ComparePacks() {
           ].map((row) => (
             <React.Fragment key={row.label}>
               <div className="text-sm text-foreground/50 font-medium self-center py-3">{row.label}</div>
-              {selected.map((id) => (
-                <div key={id} className="text-sm text-center py-3 text-foreground/70">{row.get(packs.find((p) => p.id === id)!)}</div>
+              {selectedPacks.map((pack) => (
+                <div key={pack.id} className="text-sm text-center py-3 text-foreground/70">{row.get(pack)}</div>
               ))}
             </React.Fragment>
           ))}
 
           <div className="text-sm text-foreground/50 font-medium self-start pt-2">{t("compare.features")}</div>
-          {selected.map((id) => {
-            const p = packs.find((p) => p.id === id)!;
+          {selectedPacks.map((p) => {
             return (
-              <div key={id} className="py-3">
+              <div key={p.id} className="py-3">
                 <ul className="space-y-2">
-                  {p.features.map((f: string) => (
+                  {(p.features ?? []).map((f: string) => (
                     <li key={f} className="flex items-center justify-center gap-1.5 text-xs text-foreground/60">
                       <Check className="w-3 h-3 text-purple-400" /> {f}
                     </li>
@@ -96,6 +106,7 @@ export default function ComparePacks() {
           })}
         </div>
       </div>
+        </>}
     </div>
   );
 }

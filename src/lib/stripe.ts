@@ -29,12 +29,12 @@ export function isStripeTestMode(): boolean {
 
 /** Montants de référence pour l'affichage. La source de vérité reste serveur. */
 export const STRIPE_PLANS = {
-  starter: { priceId: import.meta.env.VITE_STRIPE_STARTER_PRICE_ID || "price_starter_monthly", amount: 2900 },
-  pro: { priceId: import.meta.env.VITE_STRIPE_PRO_PRICE_ID || "price_pro_monthly", amount: 7900 },
-  enterprise: { priceId: import.meta.env.VITE_STRIPE_ENTERPRISE_PRICE_ID || "price_enterprise_monthly", amount: 19900 },
+  starter: { amount: 2900 },
+  pro: { amount: 7900 },
+  enterprise: { amount: 19900 },
 };
 
-export type CheckoutFlow = "early_access" | "plan" | "pack";
+export type CheckoutFlow = "early_access" | "pack";
 
 export type CreatePaymentIntentResult = {
   clientSecret: string;
@@ -44,6 +44,7 @@ export type CreatePaymentIntentResult = {
 
 export type ConfirmPaymentResult = {
   status: "succeeded";
+  productId: string;
   licenseKey?: string;
   reference?: string | null;
   grantedAt?: string | null;
@@ -65,13 +66,14 @@ export function createPaymentIntent(
 /** Confirme un paiement auprès de Stripe avant toute délivrance. */
 export function confirmPayment(
   paymentIntentId: string,
+  productId: string,
 ): Promise<ConfirmPaymentResult> {
-  return invokeEdge<ConfirmPaymentResult>("confirm-payment", { paymentIntentId });
+  return invokeEdge<ConfirmPaymentResult>("confirm-payment", { paymentIntentId, productId });
 }
 
-/** Session Checkout abonnement : le priceId est validé par la liste blanche serveur. */
+/** Session d'abonnement : identifiant de plan fermé, prix calculé côté serveur. */
 export function createCheckoutSession(plan: keyof typeof STRIPE_PLANS) {
-  return invokeEdge<{ sessionId: string; url: string }>("stripe-checkout", {
-    priceId: STRIPE_PLANS[plan].priceId,
+  return invokeEdge<{ sessionId: string; url: string; amount: number }>("stripe-checkout", {
+    plan,
   });
 }

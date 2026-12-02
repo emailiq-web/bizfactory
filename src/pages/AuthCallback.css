@@ -1,0 +1,129 @@
+/* Retour OAuth — écran d'attente dans le langage de la connexion (.bf-lg). */
+
+.bf-cb {
+  /* Écran plein : pas de barre de navigation, donc pas de décalage à prévoir. */
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: 40px 20px;
+  background-attachment: fixed;
+}
+
+.bf-cb__stage {
+  width: 100%;
+  max-width: 440px;
+}
+
+.bf-cb__card {
+  display: grid;
+  justify-items: center;
+  padding: 40px 32px 32px;
+  border: 1px solid var(--bf-lg-line);
+  border-radius: 24px;
+  background: var(--bf-lg-paper);
+  box-shadow: 0 24px 60px -34px rgba(40, 19, 74, .34);
+  text-align: center;
+}
+
+.bf-cb__brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 26px;
+  color: var(--bf-lg-ink);
+  font: 800 15px/1 'Space Grotesk', Manrope, sans-serif;
+  letter-spacing: -.02em;
+}
+
+.bf-cb__mark {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: var(--bf-lg-violet-solid);
+  color: #fff;
+  font: 800 13px/1 'JetBrains Mono', ui-monospace, Menlo, monospace;
+  letter-spacing: -.02em;
+}
+
+.bf-cb__spinner {
+  width: 30px;
+  height: 30px;
+  margin-bottom: 22px;
+  border: 3px solid var(--bf-lg-line);
+  border-top-color: var(--bf-lg-violet-solid);
+  border-radius: 50%;
+  animation: bf-cb-spin .85s linear infinite;
+}
+
+.bf-cb__alert {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 20px;
+  border: 1px solid var(--bf-lg-line);
+  border-radius: 14px;
+  background: var(--bf-lg-violet-soft);
+  color: var(--bf-lg-back);
+}
+
+@keyframes bf-cb-spin {
+  to { transform: rotate(360deg); }
+}
+
+.bf-cb__title {
+  margin: 0 0 10px;
+  color: var(--bf-lg-ink);
+  font: 800 26px/1.15 'Space Grotesk', Manrope, sans-serif;
+  letter-spacing: -.035em;
+}
+
+.bf-cb__text {
+  margin: 0;
+  max-width: 320px;
+  color: var(--bf-lg-muted);
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.bf-cb__hint {
+  margin: 24px 0 0;
+  padding-top: 20px;
+  border-top: 1px solid var(--bf-lg-line);
+  width: 100%;
+  color: var(--bf-lg-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.bf-cb__link {
+  color: var(--bf-lg-back);
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.bf-cb__link:hover {
+  color: var(--bf-lg-violet);
+  text-decoration: underline;
+}
+
+.bf-cb__code {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--bf-lg-violet-soft);
+  color: var(--bf-lg-back);
+  font: 700 11px/1.6 'JetBrains Mono', ui-monospace, Menlo, monospace;
+}
+
+/* Le mouvement reste informatif mais discret si l'utilisateur le limite. */
+@media (prefers-reduced-motion: reduce) {
+  .bf-cb__spinner { animation-duration: 2.4s; }
+}
+
+@media (max-width: 560px) {
+  .bf-cb { padding: 28px 16px; }
+  .bf-cb__card { padding: 32px 22px 26px; border-radius: 20px; }
+  .bf-cb__title { font-size: 23px; }
+}

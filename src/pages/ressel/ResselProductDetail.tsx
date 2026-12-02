@@ -83,6 +83,9 @@ export default function ResselProductDetail() {
   const [actionError, setActionError] = useState("");
   const [linkMessage, setLinkMessage] = useState("");
 
+  if (productQuery.isError) {
+    return <p role="alert">Impossible de charger ce produit. <button type="button" className="underline" onClick={() => void productQuery.refetch()}>Réessayer</button></p>;
+  }
   if (productQuery.isLoading) {
     return <p className="py-20 text-center text-sm text-foreground/50">Chargement du produit…</p>;
   }

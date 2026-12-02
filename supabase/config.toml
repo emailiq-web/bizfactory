@@ -12,6 +12,9 @@ verify_jwt = true
 [functions.admin-verify]
 verify_jwt = true
 
+[functions.admin-integrations-status]
+verify_jwt = true
+
 # L'identité est vérifiée par requireUser dans la fonction (auth système).
 [functions.aliexpress-fetch]
 verify_jwt = false
@@ -27,6 +30,12 @@ verify_jwt = true
 # Descriptions IA Ressel : appelée avec le token de l'utilisateur (Bearer).
 # Déclarée explicitement pour rendre la posture auditable : défaut Supabase = true.
 [functions.ressel-ai-description]
+verify_jwt = true
+
+[functions.ressel-estimate-product]
+verify_jwt = true
+
+[functions.ressel-chat-assistant]
 verify_jwt = true
 
 # Extension navigateur : JWT vérifié dans la fonction + CORS limité aux origines extension.
@@ -52,6 +61,16 @@ verify_jwt = true
 # limite de débit sur IP hashée + vérification que l'adresse est inscrite.
 [functions.waitlist-welcome]
 verify_jwt = false
+
+[functions.waitlist-confirm]
+verify_jwt = false
+
+# Confirmation/désabonnement publics ; envoi de campagnes réservé à l'admin.
+[functions.newsletter-optin]
+verify_jwt = false
+
+[functions.newsletter-campaign]
+verify_jwt = true
 
 # Commande vitrine : visiteur anonyme légitime, preuve de paiement vérifiée côté serveur.
 [functions.place-order]
@@ -87,6 +106,9 @@ verify_jwt = true
 verify_jwt = true
 
 [functions.builder-deploy]
+verify_jwt = true
+
+[functions.builder-generate-catalog]
 verify_jwt = true
 
 [functions.builder-sandbox]

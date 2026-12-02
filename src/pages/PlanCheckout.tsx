@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useParams, useNavigate, useSearchParams, Link } from "react-router-dom";
+import { useParams, useNavigate, useSearchParams, Link, Navigate } from "react-router-dom";
 import { AnimatePresence, m } from "framer-motion";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import {
@@ -13,16 +13,18 @@ import { PaymentSuccessAnimation } from "../components/PaymentSuccessAnimation";
 import { useAuth } from "../context/AuthContext";
 import { data as base44 } from "../lib/data/index";
 import { persistUser } from "../lib/data/helpers";
-import { confirmPayment, createPaymentIntent, getStripe, isStripeConfigured, isStripeTestMode, type CheckoutFlow } from "../lib/stripe";
+import { confirmPayment, createCheckoutSession, createPaymentIntent, getStripe, isStripeConfigured, isStripeTestMode, type CheckoutFlow } from "../lib/stripe";
 import { PACK_PRICES, SUBSCRIPTION_PLANS } from "../lib/plans";
 import {
   EARLY_ACCESS_CHECKOUT_PATH,
   EARLY_ACCESS_PRICE_EUR,
   EARLY_ACCESS_PRODUCT_ID,
+  EARLY_ACCESS_STATUS_EVENT,
   applyEarlyAccessStatus,
   exitEarlyAccessFocus,
   hasEarlyAccess,
   monthlyPriceFor,
+  refreshEarlyAccessStatus,
 } from "../lib/earlyAccess";
 import "./PlanCheckout.css";
 
@@ -307,9 +309,8 @@ function StripePaymentForm({ amount, method, buyerId, isEarlyAccess, onBack, onP
     setError(null);
 
     try {
-      // Le retour Stripe contient le PaymentIntent : la délivrance n'aura lieu
-      // qu'après vérification serveur de ce paiement (voir PlanCheckout).
-      const returnUrl = `${window.location.origin}${window.location.pathname}?payment_intent={PAYMENT_INTENT_ID}`;
+      // Stripe ajoute lui-même le PaymentIntent à l'URL de retour.
+      const returnUrl = `${window.location.origin}${window.location.pathname}`;
       const { error: stripeError } = await stripe.confirmPayment({
         elements,
         confirmParams: { return_url: returnUrl },
@@ -358,11 +359,19 @@ function StripePaymentForm({ amount, method, buyerId, isEarlyAccess, onBack, onP
 /* ─── Page checkout ─── */
 export default function PlanCheckout() {
   const { planId } = useParams<{ planId: string }>();
+  const { user, isLoading } = useAuth();
+  if (planId === "free") {
+    if (isLoading) return <p role="status">Chargement de votre session…</p>;
+    return <Navigate replace to={user ? "/dashboard" : "/register?next=%2Fdashboard"} />;
+  }
+  return <PlanCheckoutForProduct key={planId} planId={planId} />;
+}
+
+function PlanCheckoutForProduct({ planId }: { planId?: string }) {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { user: authUser } = useAuth();
-  const localUser = base44.auth.getCurrentUser();
-  const buyerId = authUser?.id || localUser?.id || "";
+  const { user: authUser, isLoading: authLoading } = useAuth();
+  const buyerId = authUser?.id || "";
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [serverAmount, setServerAmount] = useState<number | null>(null);
   const [intentError, setIntentError] = useState<string | null>(null);
@@ -372,11 +381,16 @@ export default function PlanCheckout() {
   const [licenseKey, setLicenseKey] = useState<string | null>(null);
   const [showAnimation, setShowAnimation] = useState(false);
   const [processing, setProcessing] = useState(false);
+  const [subscriptionLoading, setSubscriptionLoading] = useState(false);
+  const [subscriptionError, setSubscriptionError] = useState<string | null>(null);
+  const [confirmationAttempt, setConfirmationAttempt] = useState(0);
+  const [, setEarlyAccessVersion] = useState(0);
   const confirmingRef = useRef<string | null>(null);
 
   const isPack = planId?.startsWith("pack_");
   const isEarlyAccess = planId === EARLY_ACCESS_PRODUCT_ID;
   const plan = plans.find((p) => p.id === planId);
+  const isRecurringPlan = Boolean(plan && plan.id !== "free");
   const earlyAccessActive = hasEarlyAccess(buyerId);
   const amount = isEarlyAccess
     ? EARLY_ACCESS_PRICE_EUR
@@ -390,31 +404,43 @@ export default function PlanCheckout() {
     : isPack
       ? PACK_CONTENT[planId || ""]
       : PLAN_CONTENT[planId || ""];
-  const email = authUser?.email || localUser?.email || "";
+  const email = authUser?.email || "";
   const productName = isEarlyAccess
     ? "Accès anticipé"
     : isPack
       ? PACK_NAMES[planId || ""] || planId || "Pack BizFactory"
       : plan?.name || planId || "Offre BizFactory";
-  const flow: CheckoutFlow = isEarlyAccess ? "early_access" : isPack ? "pack" : "plan";
+  const flow: CheckoutFlow = isEarlyAccess ? "early_access" : "pack";
   // Le serveur renvoie un montant en centimes ; l'affichage attend des euros.
   const paidAmountEur = serverAmount === null ? amount : serverAmount / 100;
+  const hasPaymentReturn = searchParams.has("payment_intent");
+  // Une ancienne URL peut contenir le marqueur historique avant l'ID ajouté par Stripe.
+  const returnedIntent = searchParams.getAll("payment_intent")
+    .find((value) => /^pi_[A-Za-z0-9]+$/.test(value));
+
+  useEffect(() => {
+    if (!buyerId) return;
+    const refresh = () => { void refreshEarlyAccessStatus(buyerId); };
+    window.addEventListener(EARLY_ACCESS_STATUS_EVENT, refresh);
+    void refreshEarlyAccessStatus(buyerId).then(() => setEarlyAccessVersion((version) => version + 1));
+    return () => window.removeEventListener(EARLY_ACCESS_STATUS_EVENT, refresh);
+  }, [buyerId]);
 
   useEffect(() => {
     if (!planId) {
       navigate("/pricing");
       return;
     }
-    if (!buyerId && amount > 0) {
-      navigate(
-        isEarlyAccess
-          ? `/login?next=${encodeURIComponent(EARLY_ACCESS_CHECKOUT_PATH)}`
-          : "/login",
-      );
+    if (authLoading) return;
+    if (!buyerId && (amount > 0 || returnedIntent)) {
+      const next = returnedIntent
+        ? `/plan-checkout/${encodeURIComponent(planId)}?payment_intent=${returnedIntent}`
+        : isEarlyAccess ? EARLY_ACCESS_CHECKOUT_PATH : null;
+      navigate(next ? `/login?next=${encodeURIComponent(next)}` : "/login", { replace: true });
       return;
     }
     if (
-      step === "payment" && method !== "crypto" && !clientSecret && !intentError &&
+      step === "payment" && !isRecurringPlan && !hasPaymentReturn && method !== "crypto" && !clientSecret && !intentError &&
       amount > 0 && buyerId
     ) {
       createPaymentIntent(flow, planId)
@@ -430,16 +456,27 @@ export default function PlanCheckout() {
           );
         });
     }
-  }, [planId, isEarlyAccess, flow, step, method, amount, clientSecret, intentError, buyerId, navigate]);
+  }, [planId, isEarlyAccess, isRecurringPlan, flow, step, method, amount, clientSecret, intentError, buyerId, authLoading, hasPaymentReturn, returnedIntent, navigate]);
+
+  const startSubscriptionCheckout = async () => {
+    if (!buyerId || !plan || !isRecurringPlan || subscriptionLoading) return;
+    setSubscriptionLoading(true);
+    setSubscriptionError(null);
+    try {
+      const session = await createCheckoutSession(plan.id as "starter" | "pro" | "enterprise");
+      if (!session.url || !session.url.startsWith("https://checkout.stripe.com/")) {
+        throw new Error("Stripe n'a pas renvoyé de lien de paiement valide.");
+      }
+      window.location.assign(session.url);
+    } catch (error) {
+      setSubscriptionError(error instanceof Error ? error.message : "Impossible d'ouvrir le paiement Stripe. Réessayez.");
+      setSubscriptionLoading(false);
+    }
+  };
 
   // Retour de Stripe : aucun accès n'est accordé avant cette vérification serveur.
-  const returnedIntent = searchParams.get("payment_intent");
   useEffect(() => {
-    if (!returnedIntent || !buyerId || !planId) return;
-    if (!/^pi_[A-Za-z0-9]+$/.test(returnedIntent)) {
-      setConfirmError("Référence de paiement invalide.");
-      return;
-    }
+    if (!returnedIntent || !buyerId || !planId || authLoading) return;
     if (confirmingRef.current === returnedIntent) return;
     confirmingRef.current = returnedIntent;
     // `confirmingRef` est l'unique garde anti-doublon : StrictMode remonte
@@ -449,26 +486,35 @@ export default function PlanCheckout() {
     setProcessing(true);
     setConfirmError(null);
 
-    confirmPayment(returnedIntent)
-      .then(async (result) => {
-        if (result.earlyAccess) {
+    confirmPayment(returnedIntent, planId)
+      .then((result) => {
+        const reference = isEarlyAccess ? result.reference : result.licenseKey;
+        if (
+          result.status !== "succeeded" || result.productId !== planId ||
+          (result.earlyAccess === true) !== isEarlyAccess || !reference ||
+          !Number.isSafeInteger(result.amount) || result.amount <= 0 ||
+          (isEarlyAccess && (result.amount !== EARLY_ACCESS_PRICE_EUR * 100 || !result.grantedAt))
+        ) {
+          throw new Error("Réponse de paiement incomplète ou incompatible avec cette offre.");
+        }
+        if (isEarlyAccess) {
           applyEarlyAccessStatus(buyerId, {
             granted: true,
-            grantedAt: result.grantedAt ?? new Date().toISOString(),
-            reference: result.reference ?? null,
+            grantedAt: result.grantedAt ?? null,
+            reference,
           });
-        } else if (result.licenseKey) {
+        } else {
           const user = base44.auth.getCurrentUser();
-          if (user) {
-            user.license_key = result.licenseKey;
+          if (user?.id === buyerId) {
+            user.license_key = reference;
             persistUser(user);
           }
         }
         // Aucun e-mail n'est envoyé depuis le navigateur : le reçu est émis
         // uniquement par le webhook Stripe signé, après vérification du paiement.
-        setLicenseKey(result.licenseKey ?? result.reference ?? "Paiement confirmé");
+        setServerAmount(result.amount);
+        setLicenseKey(reference);
         setShowAnimation(true);
-        setStep("payment");
         setSearchParams({}, { replace: true });
       })
       .catch((err) => {
@@ -482,7 +528,7 @@ export default function PlanCheckout() {
       .finally(() => {
         setProcessing(false);
       });
-  }, [returnedIntent, buyerId, planId, email, isEarlyAccess, productName, setSearchParams]);
+  }, [returnedIntent, buyerId, planId, authLoading, isEarlyAccess, confirmationAttempt, setSearchParams]);
 
   if (!planId) return null;
 
@@ -548,7 +594,7 @@ export default function PlanCheckout() {
           <div className="bf-co-animation-layer">
             <PaymentSuccessAnimation
               planName={productName}
-              amount={amount}
+              amount={paidAmountEur}
               paymentMethod={method}
               reference={licenseKey}
               onComplete={() => setShowAnimation(false)}
@@ -575,10 +621,30 @@ export default function PlanCheckout() {
       {isEarlyAccess ? <EarlyAccessTopbar /> : <Navbar />}
       {processing && <ProcessingOverlay />}
 
+      {searchParams.get("checkout") === "cancelled" && (
+        <div className="bf-co__inner" role="status">
+          <div className="bf-co__notice" style={{ marginBottom: 0 }}>
+            Le paiement a été annulé. Aucun abonnement n’a été créé.
+          </div>
+        </div>
+      )}
+
       <div className="bf-co__inner">
         {confirmError && (
           <div className="bf-co__notice" role="alert" style={{ marginBottom: 16 }}>
             {confirmError} Conservez la référence de paiement Stripe pour le support.
+          </div>
+        )}
+        {hasPaymentReturn && !returnedIntent && (
+          <div className="bf-co__notice" role="alert" style={{ marginBottom: 16 }}>
+            Référence de paiement Stripe invalide.
+          </div>
+        )}
+        {confirmError && returnedIntent && (
+          <div className="bf-co__actions" style={{ marginBottom: 16 }}>
+            <button type="button" className="bf-co__btn bf-co__btn--ghost" onClick={() => setConfirmationAttempt((value) => value + 1)}>
+              Revérifier le paiement
+            </button>
           </div>
         )}
         <div className="bf-co__top">
@@ -614,7 +680,7 @@ export default function PlanCheckout() {
         </div>
 
         <AnimatePresence mode="wait">
-          {step === "review" && (
+          {step === "review" && !hasPaymentReturn && (
             <m.div
               key="review"
               initial={{ opacity: 0, y: 12 }}
@@ -659,7 +725,7 @@ export default function PlanCheckout() {
                   <p className="bf-co__eyebrow">Étape 2 sur 3</p>
                   <h2 className="bf-co__title" style={{ fontSize: 22 }}>Choisissez votre moyen de paiement</h2>
                   <div className="bf-co__methods" style={{ marginTop: 18 }}>
-                    {paymentMethods.map((pm) => {
+                    {paymentMethods.filter((pm) => !isRecurringPlan || pm.id === "card").map((pm) => {
                       const Icon = pm.icon;
                       const selected = method === pm.id;
                       return (
@@ -687,6 +753,40 @@ export default function PlanCheckout() {
                   </button>
                   <p className="bf-co__legal"><Lock size={12} /> Transactions traitées de façon sécurisée par Stripe</p>
                 </div>
+              </div>
+              {summary}
+            </m.div>
+          )}
+
+          {step === "payment" && isRecurringPlan && !hasPaymentReturn && (
+            <m.div
+              key="subscription-checkout"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -12 }}
+              transition={{ duration: .22 }}
+              className="bf-co__grid"
+            >
+              <div className="bf-co__card">
+                <div className="bf-co__offer">
+                  <div className="bf-co__icon"><CreditCard size={26} /></div>
+                  <div>
+                    <p className="bf-co__eyebrow">Étape 2 sur 3</p>
+                    <h2 className="bf-co__title" style={{ fontSize: 24 }}>Finalisez votre abonnement</h2>
+                    <p className="bf-co__subtitle">Vous serez redirigé vers Stripe. Le montant mensuel est calculé et vérifié côté serveur.</p>
+                  </div>
+                </div>
+                {subscriptionError && <div className="bf-co__notice" role="alert">{subscriptionError}</div>}
+                <div className="bf-co__actions">
+                  <button type="button" className="bf-co__btn bf-co__btn--ghost" onClick={() => setStep("review")} disabled={subscriptionLoading}>
+                    <ArrowLeft size={16} /> Retour
+                  </button>
+                  <button type="button" className="bf-co__btn bf-co__btn--full" onClick={() => void startSubscriptionCheckout()} disabled={subscriptionLoading}>
+                    {subscriptionLoading ? <Loader2 size={16} className="bf-co-spin" /> : <Lock size={16} />}
+                    {subscriptionLoading ? "Ouverture de Stripe…" : `Continuer · ${euro(amount)} / mois`}
+                  </button>
+                </div>
+                <p className="bf-co__legal"><Lock size={12} /> Abonnement mensuel sans engagement. Arrêt possible à tout moment.</p>
               </div>
               {summary}
             </m.div>

@@ -10,6 +10,7 @@ import {
   consumePostAuthRedirect,
   validatePassword,
 } from "../lib/authConfig";
+import { readAuthFailure } from "../lib/authFailure";
 
 const source = (path: string) => readFileSync(resolve(process.cwd(), path), "utf8");
 
@@ -116,6 +117,13 @@ describe("configuration de l'authentification", () => {
     expect(callback).toContain("consumePostAuthRedirect()");
   });
 
+  it("affiche le motif d'échec au lieu de rediriger en silence", () => {
+    const callback = source("src/pages/AuthCallback.tsx");
+    expect(callback).toContain("readAuthFailure");
+    expect(callback).toContain("Connexion interrompue");
+    expect(callback).toContain("AUTH_FAILURE_MESSAGES.no_session");
+  });
+
   it("exige la vérification du code SMS avant d'ouvrir une session", () => {
     const auth = source("src/context/AuthContext.tsx");
     expect(auth).toContain('type: "sms"');
@@ -140,5 +148,40 @@ describe("configuration de l'authentification", () => {
   it("affiche des libellés de connexion par SMS", () => {
     expect(source("src/components/ui/sign-in-card-2.tsx")).toContain("Connexion par SMS");
     expect(source("src/components/ui/sign-up-card-2.tsx")).toContain("S'inscrire par SMS");
+  });
+});
+
+describe("retour OAuth — lecture du motif d'échec", () => {
+  afterEach(() => {
+    window.history.replaceState({}, "", "/");
+  });
+
+  it("lit le motif renvoyé dans le hash par le fournisseur", () => {
+    window.history.replaceState({}, "", "/auth/callback#error=access_denied");
+    const failure = readAuthFailure();
+    expect(failure?.code).toBe("access_denied");
+    expect(failure?.message).toContain("refusée");
+  });
+
+  it("lit error_code de la query Supabase", () => {
+    window.history.replaceState({}, "", "/auth/callback?error_code=otp_expired");
+    expect(readAuthFailure()?.code).toBe("otp_expired");
+  });
+
+  it("n'affiche jamais un motif inconnu brut", () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/auth/callback#error=tentative_inconnue&error_description=<img%20src=x%20onerror=alert(1)>",
+    );
+    const failure = readAuthFailure();
+    expect(failure?.code).toBe("tentative_inconnue");
+    expect(failure?.message).toBe("La connexion a échoué. Recommencez depuis la page de connexion.");
+    expect(failure?.message).not.toContain("onerror");
+  });
+
+  it("ignore une URL sans motif", () => {
+    window.history.replaceState({}, "", "/auth/callback");
+    expect(readAuthFailure()).toBeNull();
   });
 });

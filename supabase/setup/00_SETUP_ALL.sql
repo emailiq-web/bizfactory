@@ -1650,9 +1650,17 @@ create table if not exists public.ressel_bank_transactions (
   type             text not null default 'credit',
   matched_order_id text,
   reconciled       boolean not null default false,
+  import_fingerprint text,
   created_at       timestamptz not null default now(),
   updated_at       timestamptz not null default now()
 );
+
+alter table public.ressel_bank_transactions
+  add column if not exists import_fingerprint text;
+
+create unique index if not exists ressel_bank_transactions_user_fingerprint_uidx
+  on public.ressel_bank_transactions (user_id, import_fingerprint)
+  where import_fingerprint is not null;
 
 create table if not exists public.ressel_payment_transactions (
   id              uuid primary key default gen_random_uuid(),
@@ -4367,7 +4375,10 @@ grant execute on function public.admin_revoke_license_key(uuid) to authenticated
 -- réapplication de 00_schema_complete.sql / 01_app_compat.sql qui
 -- réintroduisent des grants et policies permissifs. Idempotent.
 --
--- NOTE : ce fichier doit rester le dernier de 00_SETUP_ALL.sql.
+-- NOTE : après toute réapplication de 00_schema_complete.sql ou
+-- 01_app_compat.sql, réappliquer 20 → 21 → 22 puis, si la base ne les
+-- contient pas encore, 23 à 28. 00_SETUP_ALL.sql concatène tout dans
+-- cet ordre.
 -- =============================================================
 
 -- =============================================================
@@ -5108,3 +5119,348 @@ grant execute on function public.admin_revoke_license_key(uuid) to authenticated
 -- =============================================================
 
 notify pgrst, 'reload schema';
+
+
+-- ########## 23_ressel_admin_settings.sql ##########
+-- Réglage commun au module et journal des modifications confirmées.
+-- Idempotent : peut être rejoué sans erreur (IF NOT EXISTS / ON CONFLICT /
+-- DROP POLICY IF EXISTS / CREATE OR REPLACE).
+-- À appliquer APRÈS 22_tenant_hardening.sql (dépend de public.is_admin()
+-- et public.consume_admin_proof()). La migration 24 (dédoublonnage des
+-- imports bancaires) est indépendante et peut être appliquée ensuite.
+
+create table if not exists public.ressel_admin_settings (
+  id smallint primary key check (id = 1),
+  maintenance_enabled boolean not null default false
+);
+
+insert into public.ressel_admin_settings (id) values (1)
+  on conflict (id) do nothing;
+
+create table if not exists public.ressel_admin_audit (
+  id uuid primary key default gen_random_uuid(),
+  actor_id uuid not null,
+  actor_name text not null,
+  maintenance_enabled boolean not null,
+  created_at timestamptz not null default now()
+);
+
+alter table public.ressel_admin_settings enable row level security;
+alter table public.ressel_admin_audit enable row level security;
+revoke all on public.ressel_admin_settings, public.ressel_admin_audit from public, anon, authenticated;
+grant select on public.ressel_admin_settings, public.ressel_admin_audit to authenticated;
+
+drop policy if exists "Ressel members read maintenance" on public.ressel_admin_settings;
+create policy "Ressel members read maintenance" on public.ressel_admin_settings
+  for select to authenticated
+  using (exists (
+    select 1 from public.profiles p where p.id = (select auth.uid()) and p.role in ('admin', 'ressel')
+  ));
+
+drop policy if exists "Administrators read Ressel audit" on public.ressel_admin_audit;
+create policy "Administrators read Ressel audit" on public.ressel_admin_audit
+  for select to authenticated using ((select public.is_admin()));
+
+create or replace function public.admin_set_ressel_maintenance(
+  p_expected boolean,
+  p_enabled boolean
+) returns boolean
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if auth.uid() is null or not coalesce(public.is_admin(), false) then
+    raise exception 'admin_required' using errcode = '42501';
+  end if;
+  if p_expected is null or p_enabled is null or p_expected = p_enabled then
+    raise exception 'invalid_maintenance_status' using errcode = '22023';
+  end if;
+
+  perform public.consume_admin_proof();
+  update public.ressel_admin_settings set maintenance_enabled = p_enabled
+    where id = 1 and maintenance_enabled = p_expected;
+  if not found then
+    raise exception 'maintenance_status_changed' using errcode = '40001';
+  end if;
+
+  insert into public.ressel_admin_audit (actor_id, actor_name, maintenance_enabled)
+    select id, coalesce(nullif(name, ''), 'Administrateur'), p_enabled
+    from public.profiles where id = auth.uid();
+  return p_enabled;
+end;
+$$;
+
+revoke all on function public.admin_set_ressel_maintenance(boolean, boolean) from public, anon;
+grant execute on function public.admin_set_ressel_maintenance(boolean, boolean) to authenticated;
+
+-- L'admin peut suivre les inscriptions. Le formulaire public garde sa RPC d'écriture.
+grant select (id, email, created_at) on public.waitlist_entries to authenticated;
+drop policy if exists "Administrators read waitlist entries" on public.waitlist_entries;
+create policy "Administrators read waitlist entries" on public.waitlist_entries
+  for select to authenticated using ((select public.is_admin()));
+
+notify pgrst, 'reload schema';
+
+
+-- ########## 24_bank_import_fingerprints.sql ##########
+-- Dédoublonnage des imports manuels de relevés, par propriétaire.
+ALTER TABLE public.ressel_bank_transactions
+  ADD COLUMN IF NOT EXISTS import_fingerprint text;
+
+CREATE UNIQUE INDEX IF NOT EXISTS ressel_bank_transactions_user_fingerprint_uidx
+  ON public.ressel_bank_transactions (user_id, import_fingerprint)
+  WHERE import_fingerprint IS NOT NULL;
+
+
+-- ########## 25_scraped_products_authenticated_read.sql ##########
+-- La recherche Ressel utilise un JWT. L'ancienne policy anon ne s'applique
+-- pas à authenticated, et la migration 22 a retiré le grant anon global.
+alter table public.scraped_products enable row level security;
+
+drop policy if exists "Allow anon read" on public.scraped_products;
+drop policy if exists "Allow anon read scraped_products" on public.scraped_products;
+drop policy if exists "Authenticated read scraped_products" on public.scraped_products;
+
+revoke all on public.scraped_products from anon, authenticated;
+grant select (
+  id, brand, model, category, price, currency, best_offer, source_channel,
+  source_message_id, source_url, scraped_at, condition, description, raw_text,
+  images, tags, authenticity, size, location
+) on public.scraped_products to authenticated;
+
+create policy "Authenticated read scraped_products"
+  on public.scraped_products for select to authenticated using (true);
+
+
+-- ########## 26_newsletter.sql ##########
+-- Marketing requires a separate, verified opt-in. Existing waitlist entries
+-- are deliberately not imported into this table.
+create table if not exists public.newsletter_subscribers (
+  email text primary key,
+  status text not null check (status in ('pending', 'confirmed', 'unsubscribed')),
+  confirmation_hash text,
+  confirmation_expires_at timestamptz,
+  unsubscribe_token uuid not null default gen_random_uuid(),
+  requested_at timestamptz not null default now(),
+  confirmed_at timestamptz,
+  unsubscribed_at timestamptz
+);
+
+create table if not exists public.newsletter_campaigns (
+  id uuid primary key default gen_random_uuid(),
+  subject text not null check (char_length(subject) between 1 and 150),
+  body text not null check (char_length(body) between 1 and 10000),
+  created_by uuid not null references auth.users(id),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.newsletter_deliveries (
+  campaign_id uuid not null references public.newsletter_campaigns(id),
+  email text not null,
+  status text not null check (status in ('queued', 'sending', 'sent', 'failed', 'skipped')),
+  attempted_at timestamptz not null default now(),
+  primary key (campaign_id, email)
+);
+
+alter table public.newsletter_subscribers enable row level security;
+alter table public.newsletter_campaigns enable row level security;
+alter table public.newsletter_deliveries enable row level security;
+
+revoke all on public.newsletter_subscribers from public, anon, authenticated;
+revoke all on public.newsletter_campaigns from public, anon, authenticated;
+revoke all on public.newsletter_deliveries from public, anon, authenticated;
+-- Access is service_role only, inside authenticated/admin-checked Edge Functions.
+grant select, insert, update, delete on public.newsletter_subscribers to service_role;
+grant select, insert, update, delete on public.newsletter_campaigns to service_role;
+grant select, insert, update, delete on public.newsletter_deliveries to service_role;
+
+-- Atomic claim prevents two admin requests from sending the same campaign
+-- to the same subscriber at the same time. Resend also gets a stable key.
+create or replace function public.create_newsletter_campaign(
+  p_subject text, p_body text, p_created_by uuid
+)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare v_id uuid;
+begin
+  if nullif(btrim(p_subject), '') is null or char_length(p_subject) > 150
+     or nullif(btrim(p_body), '') is null or char_length(p_body) > 10000 then
+    raise exception 'invalid_campaign';
+  end if;
+  insert into public.newsletter_campaigns (subject, body, created_by)
+  values (p_subject, p_body, p_created_by) returning id into v_id;
+  insert into public.newsletter_deliveries (campaign_id, email, status)
+  select v_id, email, 'queued' from public.newsletter_subscribers
+  where status = 'confirmed';
+  return v_id;
+end;
+$$;
+revoke all on function public.create_newsletter_campaign(text, text, uuid) from public, anon, authenticated;
+grant execute on function public.create_newsletter_campaign(text, text, uuid) to service_role;
+
+create or replace function public.claim_newsletter_delivery(p_campaign_id uuid, p_email text)
+returns boolean language plpgsql security definer set search_path = public as $$
+declare v_claimed boolean;
+begin
+  update public.newsletter_deliveries
+     set status = 'sending', attempted_at = now()
+   where campaign_id = p_campaign_id and email = p_email
+     and (status in ('queued', 'failed')
+          or (status = 'sending' and attempted_at < now() - interval '5 minutes'))
+  returning true into v_claimed;
+  return coalesce(v_claimed, false);
+end;
+$$;
+revoke all on function public.claim_newsletter_delivery(uuid, text) from public, anon, authenticated;
+grant execute on function public.claim_newsletter_delivery(uuid, text) to service_role;
+
+
+-- ########## 27_payment_receipt_delivery.sql ##########
+-- A Stripe webhook can be retried after the payment was recorded but before
+-- its receipt was accepted by Resend. Keep receipt state by payment reference,
+-- independently of the webhook event id.
+create table if not exists public.payment_receipt_deliveries (
+  payment_reference text primary key,
+  status text not null check (status in ('sending', 'failed', 'sent', 'needs_review')),
+  first_attempt_at timestamptz not null default now(),
+  claimed_at timestamptz not null default now(),
+  sent_at timestamptz,
+  attempts integer not null default 1 check (attempts > 0)
+);
+
+alter table public.payment_receipt_deliveries enable row level security;
+revoke all on public.payment_receipt_deliveries from public, anon, authenticated;
+grant select, insert, update on public.payment_receipt_deliveries to service_role;
+
+-- Historical paid references may already have received an email before this
+-- ledger existed. Do not send them again on an old Stripe event replay.
+insert into public.payment_receipt_deliveries (payment_reference, status)
+select payment_reference, 'needs_review' from (
+  select stripe_payment_id as payment_reference from public.orders
+    where payment_status = 'paid' and stripe_payment_id is not null
+  union
+  select payment_intent_id from public.early_access_purchases
+    where payment_intent_id is not null
+  union
+  select payment_intent_id from public.license_keys
+    where payment_intent_id is not null
+) historical
+on conflict (payment_reference) do nothing;
+
+-- Resend deduplicates an idempotency key for 24 hours. An unresolved send
+-- older than that is left for manual review to avoid a possible duplicate.
+create or replace function public.claim_payment_receipt(p_reference text)
+returns text language plpgsql security definer set search_path = public as $$
+declare
+  v_state text;
+begin
+  if p_reference is null or length(p_reference) not between 4 and 255 then
+    raise exception 'invalid_payment_reference';
+  end if;
+
+  insert into public.payment_receipt_deliveries (payment_reference, status)
+  values (p_reference, 'sending')
+  on conflict (payment_reference) do update
+    set status = 'sending', claimed_at = now(), attempts = payment_receipt_deliveries.attempts + 1
+    where payment_receipt_deliveries.sent_at is null
+      and payment_receipt_deliveries.status in ('failed', 'sending')
+      and payment_receipt_deliveries.first_attempt_at > now() - interval '24 hours'
+      and (payment_receipt_deliveries.status = 'failed'
+        or payment_receipt_deliveries.claimed_at < now() - interval '5 minutes')
+  returning 'claimed' into v_state;
+  if found then return v_state; end if;
+
+  update public.payment_receipt_deliveries
+     set status = 'needs_review'
+   where payment_reference = p_reference and sent_at is null
+     and first_attempt_at <= now() - interval '24 hours'
+     and status <> 'needs_review';
+
+  select case status
+    when 'sent' then 'sent'
+    when 'needs_review' then 'needs_review'
+    else 'busy'
+  end into v_state
+  from public.payment_receipt_deliveries
+  where payment_reference = p_reference;
+  return coalesce(v_state, 'busy');
+end;
+$$;
+
+create or replace function public.finish_payment_receipt(p_reference text, p_accepted boolean)
+returns boolean language plpgsql security definer set search_path = public as $$
+declare v_updated boolean;
+begin
+  update public.payment_receipt_deliveries
+     set status = case when p_accepted then 'sent' else 'failed' end,
+         sent_at = case when p_accepted then now() else null end
+   where payment_reference = p_reference and status = 'sending' and sent_at is null
+  returning true into v_updated;
+  return coalesce(v_updated, false);
+end;
+$$;
+
+revoke all on function public.claim_payment_receipt(text) from public, anon, authenticated;
+revoke all on function public.finish_payment_receipt(text, boolean) from public, anon, authenticated;
+grant execute on function public.claim_payment_receipt(text) to service_role;
+grant execute on function public.finish_payment_receipt(text, boolean) to service_role;
+
+
+-- ########## 28_waitlist_email_confirmation.sql ##########
+-- Existing addresses remain unverified until their owner clicks a new link.
+alter table public.waitlist_entries
+  add column if not exists confirmed_at timestamptz,
+  add column if not exists confirmation_hash text,
+  add column if not exists confirmation_expires_at timestamptz,
+  add column if not exists confirmation_requested_at timestamptz;
+
+create unique index if not exists waitlist_confirmation_hash_unique
+  on public.waitlist_entries (confirmation_hash)
+  where confirmation_hash is not null;
+
+-- The admin can count and export confirmed addresses under the existing
+-- is_admin() SELECT policy. Tokens remain inaccessible to authenticated users.
+grant select (confirmed_at) on public.waitlist_entries to authenticated;
+
+
+-- ########## 29_newsletter_delivery_retry_window.sql ##########
+-- A provider acknowledgement can be lost after the message was accepted.
+-- Keep retries within the provider's 24-hour idempotency window; older
+-- unresolved deliveries require manual review instead of another send.
+alter table public.newsletter_deliveries
+  add column if not exists first_attempt_at timestamptz;
+
+alter table public.newsletter_deliveries
+  drop constraint if exists newsletter_deliveries_status_check;
+alter table public.newsletter_deliveries
+  add constraint newsletter_deliveries_status_check
+  check (status in ('queued', 'sending', 'sent', 'failed', 'skipped', 'needs_review'));
+
+-- The first attempt of historical unresolved deliveries is unknown.
+update public.newsletter_deliveries
+   set status = 'needs_review'
+ where status in ('sending', 'failed') and first_attempt_at is null;
+
+create or replace function public.claim_newsletter_delivery(p_campaign_id uuid, p_email text)
+returns boolean language plpgsql security definer set search_path = public as $$
+declare v_claimed boolean;
+begin
+  update public.newsletter_deliveries
+     set status = 'needs_review'
+   where campaign_id = p_campaign_id and email = p_email
+     and status in ('failed', 'sending')
+     and first_attempt_at <= now() - interval '24 hours';
+
+  update public.newsletter_deliveries
+     set status = 'sending', attempted_at = now(),
+         first_attempt_at = coalesce(first_attempt_at, now())
+   where campaign_id = p_campaign_id and email = p_email
+     and (status = 'queued'
+       or (status = 'failed' and first_attempt_at > now() - interval '24 hours')
+       or (status = 'sending' and first_attempt_at > now() - interval '24 hours'
+           and attempted_at < now() - interval '5 minutes'))
+  returning true into v_claimed;
+  return coalesce(v_claimed, false);
+end;
+$$;
+
+revoke all on function public.claim_newsletter_delivery(uuid, text) from public, anon, authenticated;
+grant execute on function public.claim_newsletter_delivery(uuid, text) to service_role;

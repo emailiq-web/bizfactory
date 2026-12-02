@@ -91,7 +91,7 @@ const TABS: { key: Tab; label: string; group?: string }[] = [
   { key: "reviews", label: "Avis" },
   { key: "webhooks", label: "Webhooks" },
   { key: "tickets", label: "Support" },
-  { key: "newsletter", label: "Newsletter" },
+  { key: "newsletter", label: "Liste d’attente" },
   { key: "logs", label: "Journal" },
   { key: "stats", label: "Statistiques" },
   { key: "settings", label: "Paramètres" },
@@ -129,10 +129,6 @@ export default function Admin() {
   const [reviews, setReviews] = useState<Review[]>([]);
   const [webhookLogs, setWebhookLogs] = useState<WebhookLog[]>([]);
   const [tickets, setTickets] = useState<Ticket[]>([]);
-  const [newsletterSubject, setNewsletterSubject] = useState("");
-  const [newsletterBody, setNewsletterBody] = useState("");
-  const [newsletterSending, setNewsletterSending] = useState(false);
-  const [newsletterSent, setNewsletterSent] = useState(false);
   const refresh = (name: string) => {
     if (name === "reviews") setReviews([]);
     if (name === "webhooks") setWebhookLogs([]);
@@ -427,8 +423,6 @@ export default function Admin() {
     requestSensitiveAction, changeUserPlan, revokeLicense, toggleUserSubStatus, refresh,
     adminMsg, setAdminMsg, newAdmin, setNewAdmin,
     showNewCoupon, setShowNewCoupon, newCoupon, setNewCoupon,
-    newsletterSubject, setNewsletterSubject, newsletterBody, setNewsletterBody,
-    newsletterSending, setNewsletterSending, newsletterSent, setNewsletterSent,
     totpStep, setTotpStep, totpSecret, setTotpSecret, totpQR, setTotpQR,
     totpConfirmCode, setTotpConfirmCode, totpError, setTotpError,
     totpEnabled, setTotpEnabled, adminVerified, totpLoading, setTotpLoading,

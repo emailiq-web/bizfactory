@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -47,18 +47,100 @@ describe("migration 22 — parrainages non modifiables par le client", () => {
   });
 });
 
-describe("setup groupé — migration 22 en dernier", () => {
+describe("setup groupé — toutes les migrations, dans l'ordre", () => {
   const setup = read("supabase/setup/00_SETUP_ALL.sql");
-  const marker = "-- ########## 22_tenant_hardening.sql ##########";
+  const marker = (name: string) => `-- ########## ${name} ##########`;
+  // Doit rester synchronisé avec le dernier bloc de 00_SETUP_ALL.sql : une
+  // installation neuve n'applique que ce bundle. Les migrations 23 à 29
+  // couvrent la waitlist, la newsletter et le suivi des reçus de paiement.
+  const ordered = [
+    "22_tenant_hardening.sql",
+    "23_ressel_admin_settings.sql",
+    "24_bank_import_fingerprints.sql",
+    "25_scraped_products_authenticated_read.sql",
+    "26_newsletter.sql",
+    "27_payment_receipt_delivery.sql",
+    "28_waitlist_email_confirmation.sql",
+    "29_newsletter_delivery_retry_window.sql",
+  ];
 
   it("contient un bloc 22 identique au fichier de migration", () => {
-    const start = setup.indexOf(marker);
+    const start = setup.indexOf(marker("22_tenant_hardening.sql"));
     expect(start).toBeGreaterThan(-1);
-    expect(setup.slice(start + marker.length + 1)).toBe(migration);
+    expect(setup.slice(start + marker("22_tenant_hardening.sql").length + 1)).toContain(migration);
   });
 
-  it("n'ajoute aucune migration après 22", () => {
-    expect(setup.lastIndexOf("-- ##########")).toBe(setup.indexOf(marker));
+  for (let index = 0; index < ordered.length; index += 1) {
+    const name = ordered[index];
+    const next = ordered[index + 1];
+
+    it(`${name} : bloc identique au fichier de migration`, () => {
+      const start = setup.indexOf(marker(name));
+      expect(start, `${name} absent du bundle`).toBeGreaterThan(-1);
+      const end = next ? setup.indexOf(marker(next)) : setup.length;
+      expect(end, `${next} doit suivre ${name}`).toBeGreaterThan(start);
+      const block = setup.slice(start + marker(name).length + 1, end);
+      expect(block).toBe(read(`supabase/migrations/${name}`) + (next ? "\n\n" : ""));
+    });
+  }
+
+  it("termine par la dernière migration attendue", () => {
+    const last = ordered[ordered.length - 1];
+    expect(setup.lastIndexOf("-- ##########")).toBe(setup.indexOf(marker(last)));
+  });
+});
+
+describe("hygiène du dossier des migrations", () => {
+  const dir = resolve(process.cwd(), "supabase/migrations");
+  const topLevel = readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".sql"))
+    .map((entry) => entry.name);
+  const archived = readdirSync(resolve(dir, "archive"))
+    .filter((name) => name.endsWith(".sql"))
+    .sort();
+  const setup = read("supabase/setup/00_SETUP_ALL.sql");
+  const bundled = [...setup.matchAll(/^-- ########## (.+) ##########$/gm)].map((match) => match[1]);
+
+  it("ne contient plus de préfixe numérique dupliqué", () => {
+    // Deux fichiers nommés 00001_* rendaient `supabase db push` impossible :
+    // l'outil refuse deux migrations de même version.
+    const prefixes = topLevel
+      .map((name) => name.match(/^(\d{2})_/)?.[1])
+      .filter((prefix): prefix is string => Boolean(prefix));
+    expect(prefixes.length).toBeGreaterThan(20);
+    expect(new Set(prefixes).size).toBe(prefixes.length);
+  });
+
+  it("applique chaque fichier de premier niveau exactement une fois", () => {
+    // Garde-fou : une migration ajoutée au dossier mais oubliée dans le bundle
+    // ne serait jamais appliquée sur une installation neuve.
+    expect([...bundled].sort()).toEqual([...topLevel].sort());
+    expect(new Set(bundled).size).toBe(bundled.length);
+  });
+
+  it("respecte l'ordre numérique, fichiers datés entre 15 et 16", () => {
+    const numeric = bundled
+      .filter((name) => /^\d{2}_/.test(name))
+      .map((name) => Number(name.slice(0, 2)));
+    expect(numeric).toEqual([...numeric].sort((a, b) => a - b));
+    const at = (name: string) => bundled.indexOf(name);
+    expect(at("15_conversion_offers.sql")).toBeLessThan(at("20260519_bot_channels.sql"));
+    expect(at("20260519_scraped_products.sql")).toBeLessThan(at("20260525_store_deploy.sql"));
+    expect(at("20260525_store_deploy.sql")).toBeLessThan(at("16_store_catalog.sql"));
+  });
+
+  it("archive exactement les migrations fusionnées dans 00_schema_complete", () => {
+    expect(archived).toEqual([
+      "00001_full_schema.sql",
+      "00001_initial_schema.sql",
+      "00002_create_edge_function_tables.sql",
+      "00003_admin_2fa.sql",
+      "00004_builder_projects.sql",
+      "00005_ressel_schema.sql",
+      "00006_ressel_wishlist.sql",
+      "00007_missing_tables.sql",
+    ]);
+    for (const name of archived) expect(bundled).not.toContain(name);
   });
 });
 

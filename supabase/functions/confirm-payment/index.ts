@@ -34,6 +34,7 @@ import {
 
 const bodySchema = z.object({
   paymentIntentId: z.string().regex(/^pi_[A-Za-z0-9]+$/),
+  productId: z.string().regex(/^[a-z][a-z0-9_]{0,39}$/).optional(),
 });
 
 type CheckoutFlow = CheckoutInput["flow"];
@@ -68,7 +69,7 @@ serve(async (req) => {
   try {
     requireMethod(req);
     const { userId } = await requireUser(req);
-    const { paymentIntentId } = await parseBody(req, bodySchema);
+    const { paymentIntentId, productId: requestedProductId } = await parseBody(req, bodySchema);
     const service = createServiceClient();
     await enforceRateLimit(service, userId, "payment");
 
@@ -79,6 +80,9 @@ serve(async (req) => {
     const ownerId = paymentIntent.metadata?.user_id || "";
     if (ownerId !== userId) {
       throw new HttpError(404, "not_found", "Paiement introuvable");
+    }
+    if (requestedProductId !== undefined && productId !== requestedProductId) {
+      throw new HttpError(400, "invalid_checkout", "Ce paiement correspond à une autre offre");
     }
 
     const eligible = await userHasEarlyAccess(service, userId);
@@ -103,11 +107,15 @@ serve(async (req) => {
         throw new HttpError(500, "confirmation_failed", "Confirmation impossible");
       }
       const grant = firstRow<{ reference: string; granted_at: string }>(data);
+      if (!grant?.reference || !grant.granted_at) {
+        throw new HttpError(500, "confirmation_failed", "Confirmation impossible");
+      }
       return jsonResponse({
         status: "succeeded",
+        productId,
         earlyAccess: true,
-        reference: grant?.reference ?? null,
-        grantedAt: grant?.granted_at ?? null,
+        reference: grant.reference,
+        grantedAt: grant.granted_at,
         amount: paymentIntent.amount,
       });
     }
@@ -130,6 +138,7 @@ serve(async (req) => {
     }
     return jsonResponse({
       status: "succeeded",
+      productId,
       licenseKey: data,
       reference: data,
       amount: paymentIntent.amount,

@@ -57,14 +57,6 @@ export interface AdminContextValue {
   setShowNewCoupon: (v: boolean) => void;
   newCoupon: { code: string; type: "percentage" | "fixed"; value: number; max_uses: number; expires_at: string; min_amount: number; plan_ids: string[] };
   setNewCoupon: (v: any) => void;
-  newsletterSubject: string;
-  setNewsletterSubject: (v: string) => void;
-  newsletterBody: string;
-  setNewsletterBody: (v: string) => void;
-  newsletterSending: boolean;
-  setNewsletterSending: (v: boolean) => void;
-  newsletterSent: boolean;
-  setNewsletterSent: (v: boolean) => void;
   // TOTP 2FA
   totpStep: "idle" | "setup" | "confirm" | "done";
   setTotpStep: (v: any) => void;

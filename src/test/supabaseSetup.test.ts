@@ -26,11 +26,24 @@ describe("guide d'installation Supabase — script unique", () => {
     );
   });
 
-  it("annonce 22 migrations et documente 16/17/18 dans le README", () => {
-    expect(readme()).toContain("22 migrations");
+  it("documente la dernière migration et les sections 16/17/18 dans le README", () => {
+    expect(readme()).toContain("jusqu'à la section `29`");
     expect(readme()).toContain("16_store_catalog.sql");
     expect(readme()).toContain("17_store_publication.sql");
     expect(readme()).toContain("18_early_access_waitlist.sql");
     expect(readme()).toContain("store_catalog_writes");
+  });
+
+  it("inclut les migrations 23 à 28 pour une installation neuve", () => {
+    for (const name of [
+      "23_ressel_admin_settings.sql",
+      "24_bank_import_fingerprints.sql",
+      "25_scraped_products_authenticated_read.sql",
+      "26_newsletter.sql",
+      "27_payment_receipt_delivery.sql",
+      "28_waitlist_email_confirmation.sql",
+    ]) {
+      expect(setup()).toContain(`-- ########## ${name} ##########`);
+    }
   });
 });

@@ -3,8 +3,8 @@
  *
  * - signature vérifiée avec le corps brut et un secret serveur obligatoire ;
  * - idempotence via `record_webhook_event` (rejouage = une seule écriture) ;
- * - plan déduit UNIQUEMENT du price Stripe configuré côté serveur : aucune
- *   métadonnée envoyée par le navigateur ne peut modifier un abonnement ;
+ * - plan validé depuis les métadonnées inscrites par le checkout authentifié,
+ *   avec montant, devise et périodicité revérifiés auprès de Stripe ;
  * - écritures atomiques via `sync_stripe_subscription` (service_role) ;
  * - erreurs génériques, aucun détail serveur renvoyé à l'appelant.
  */
@@ -16,9 +16,8 @@ import { serve } from "https://deno.land/std@0.192.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.119.0";
 import {
   mapSubscriptionStatus,
-  resolvePlanFromPriceId,
-  type StripePriceIds,
 } from "../_shared/stripe_plans.ts";
+import { verifiedRecurringPlan } from "../_shared/checkout.ts";
 
 const headers = { "Content-Type": "application/json" };
 
@@ -44,18 +43,6 @@ function fail(error: unknown): Response {
   return reply({ error: { code: "internal_error", message: "Erreur interne" } }, 500);
 }
 
-function envPriceIds(): StripePriceIds {
-  const ids: StripePriceIds = {
-    starter: Deno.env.get("STRIPE_STARTER_PRICE_ID") || "",
-    pro: Deno.env.get("STRIPE_PRO_PRICE_ID") || "",
-    enterprise: Deno.env.get("STRIPE_ENTERPRISE_PRICE_ID") || "",
-  };
-  if (!ids.starter || !ids.pro || !ids.enterprise) {
-    throw new WebhookError(503, "server_config", "Configuration Stripe incomplète");
-  }
-  return ids;
-}
-
 function serviceClient() {
   const url = Deno.env.get("SUPABASE_URL") || "";
   const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
@@ -69,6 +56,19 @@ function priceIdFromSubscription(sub: {
   items?: { data?: Array<{ price?: { id?: string } }> };
 }): string | null {
   return sub.items?.data?.[0]?.price?.id || null;
+}
+
+function verifiedSubscriptionPlan(subscription: Stripe.Subscription): "starter" | "pro" | "enterprise" | null {
+  if (subscription.items.data.length !== 1) return null;
+  const price = subscription.items.data[0]?.price;
+  return verifiedRecurringPlan({
+    plan: subscription.metadata?.plan,
+    earlyAccess: subscription.metadata?.early_access,
+    currency: price?.currency,
+    interval: price?.recurring?.interval,
+    intervalCount: price?.recurring?.interval_count,
+    unitAmount: price?.unit_amount,
+  });
 }
 
 function toIso(seconds: number | null | undefined): string | null {
@@ -125,7 +125,8 @@ serve(async (req) => {
     // idempotentes (finish_store_checkout, grant_early_access,
     // issue_payment_license, sync_stripe_subscription). Cela permet à un
     // événement dont le premier traitement a échoué d'être rejoué par Stripe
-    // tout en empêchant un second envoi de reçu.
+    // Le suivi du reçu est séparé, par référence de paiement : un échec
+    // d'e-mail peut être rejoué sans refaire le paiement ni doubler le reçu.
     const { data: isNew, error: idemError } = await service.rpc("record_webhook_event", {
       p_event_id: event.id,
       p_type: event.type,
@@ -172,22 +173,20 @@ serve(async (req) => {
           : session.subscription?.id;
         if (!subscriptionId) break; // achat unique : pas de plan d'abonnement
 
-        const priceIds = envPriceIds();
         const userId = session.client_reference_id || session.metadata?.user_id || null;
-        if (!userId) break;
+        if (!userId || session.mode !== "subscription" || session.payment_status !== "paid") break;
 
         const subscription = await stripe.subscriptions.retrieve(subscriptionId);
-        const priceId = priceIdFromSubscription(subscription);
-        const plan = resolvePlanFromPriceId(priceId, priceIds);
+        const plan = verifiedSubscriptionPlan(subscription);
         if (!plan) {
-          // Price inconnu : on ne devine jamais un plan.
-          console.error("[stripe-webhook] unknown price id", priceId);
+          console.error("[stripe-webhook] subscription price or metadata mismatch", priceIdFromSubscription(subscription));
           break;
         }
         // Vérification de cohérence : l'identité doit être la même que celle
         // enregistrée sur l'abonnement Stripe lors de la création du checkout.
         const subscriptionUser = subscription.metadata?.user_id;
-        if (subscriptionUser && subscriptionUser !== userId) {
+        if (!subscriptionUser || subscriptionUser !== userId || session.metadata?.user_id !== userId ||
+            session.metadata?.plan !== plan || session.metadata?.early_access !== subscription.metadata?.early_access) {
           throw new WebhookError(400, "identity_mismatch", "Identité incohérente");
         }
 
@@ -206,9 +205,8 @@ serve(async (req) => {
       case "customer.subscription.updated":
       case "customer.subscription.deleted": {
         const subscription = event.data.object as Stripe.Subscription;
-        const priceIds = envPriceIds();
         const plan = event.type === "customer.subscription.updated"
-          ? resolvePlanFromPriceId(priceIdFromSubscription(subscription), priceIds)
+          ? verifiedSubscriptionPlan(subscription)
           : null;
         if (event.type === "customer.subscription.updated" && !plan) {
           console.error("[stripe-webhook] unknown price id on update");
@@ -226,7 +224,7 @@ serve(async (req) => {
       }
     }
 
-    if (firstDelivery && (storeApplied || intentApplied)) {
+    if (storeApplied || intentApplied) {
       await sendVerifiedPaymentReceipt(event, service, stripe);
     }
 

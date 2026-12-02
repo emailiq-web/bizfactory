@@ -59,7 +59,7 @@ const advancedNavItems: NavItem[] = [
   { to: "/marketing", icon: Megaphone, labelKey: "sidebar.marketing", badge: "IA", minPlan: "starter", featureKey: "marketing" },
   { to: "/packs", icon: Globe, labelKey: "sidebar.packs", minPlan: "starter", featureKey: "pack_access" },
   { to: "/my-packs", icon: ShoppingBag, labelKey: "sidebar.my_packs", minPlan: "free" },
-  { to: "/payouts", icon: Wallet, labelKey: "sidebar.payouts", badge: "NEW", minPlan: "starter", featureKey: "payouts" },
+  { to: "/payouts", icon: Wallet, labelKey: "sidebar.payouts", minPlan: "starter", featureKey: "payouts" },
   { to: "/aliexpress-import", icon: Globe, labelKey: "AliExpress Import", badge: "NEW", minPlan: "free", featureKey: "aliexpress_import" },
   { to: "/ai-image", icon: Image, labelKey: "ai_image.title", badge: "NEW", minPlan: "starter", featureKey: "ai_image_gen" },
   { to: "/compare-packs", icon: BarChart2, labelKey: "sidebar.compare", minPlan: "pro" },

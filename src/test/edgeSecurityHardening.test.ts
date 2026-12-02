@@ -31,31 +31,35 @@ describe("resolvePlan — source de vérité abonnement", () => {
 describe("waitlist-welcome — confirmation anonyme durcie", () => {
   const fn = read("supabase/functions/waitlist-welcome/index.ts");
 
-  it("n'accepte que le champ email dans un corps strict", () => {
-    expect(fn).toContain('z.object({ email: z.string().trim().max(254) }).strict()');
+  it("valide strictement l'adresse et l'action d'inscription", () => {
+    expect(fn).toContain("email: z.string().trim().max(254)");
+    expect(fn).toContain('action: z.literal("subscribe").optional()');
+    expect(fn).toContain("}).strict()");
   });
 
   it("ne fait pas confiance au navigateur pour le destinataire ou le contenu", () => {
     expect(fn).toContain("to: [email]");
     expect(fn).toContain("subject: SUBJECT");
-    expect(fn).toContain("html: renderWelcomeEmail()");
+    expect(fn).toContain("html: renderWelcomeEmail(confirmationLink)");
     expect(fn).not.toMatch(/\bfrom:\s*body|\bto:\s*body|\bsubject:\s*body|\bhtml:\s*body/);
   });
 
   it("exige que l'adresse soit réellement inscrite avant envoi", () => {
+    expect(fn).toContain('client.rpc("join_waitlist", { p_email: email })');
+    expect(fn.indexOf("await registerEmail(email)")).toBeLessThan(fn.indexOf("await sendWelcomeEmail(email, link.toString(), tokenHash)"));
     expect(fn).toContain('.from("waitlist_entries")');
     expect(fn).toContain('.eq("email", email)');
-    expect(fn).toContain('"not_subscribed"');
+    expect(fn).not.toContain('"not_subscribed"');
   });
 
   it("applique une limite de débit avec une clé hashée, sans IP persistée", () => {
     expect(fn).toContain('"consume_public_rate_limit"');
-    expect(fn).toContain('sha256Hex(clientIp(req))');
+    expect(fn).toContain('sha256Hex(`${RATE_LIMIT_NAMESPACE}:${clientIp(req)}`)');
   });
 
-  it("utilise une clé d'idempotence déterministe par adresse", () => {
+  it("utilise une clé d'idempotence propre à chaque lien de confirmation", () => {
     expect(fn).toContain('"Idempotency-Key": idempotencyKey');
-    expect(fn).toContain("`bf-waitlist-${await sha256Hex(email)}`");
+    expect(fn).toContain("`bf-waitlist-${tokenHash}`");
   });
 
   it("n'ajoute aucun chiffre d'inscrits", () => {
@@ -67,6 +71,30 @@ describe("waitlist-welcome — confirmation anonyme durcie", () => {
     const config = read("supabase/config.toml");
     expect(config).toContain("[functions.waitlist-welcome]");
     expect(config).toMatch(/\[functions\.waitlist-welcome\]\nverify_jwt = false/);
+  });
+});
+
+describe("limite de débit publique — un compteur par fonction", () => {
+  // `consume_public_rate_limit` (migration 14) ne stocke qu'une ligne par clé :
+  // la seule isolation possible est le préfixe de la clé. Sans lui, la vitrine
+  // (60/min) et les inscriptions (5/min) se bloquaient mutuellement.
+  const cases = [
+    ["supabase/functions/waitlist-welcome/index.ts", '"waitlist-welcome"'],
+    ["supabase/functions/newsletter-optin/index.ts", '"newsletter-optin"'],
+    ["supabase/functions/storefront/index.ts", '"storefront"'],
+  ] as const;
+
+  for (const [file, namespace] of cases) {
+    it(`${file} : clé de débit préfixée par le nom de la fonction`, () => {
+      const source = read(file);
+      expect(source).toContain('"consume_public_rate_limit"');
+      expect(source).toContain(`const RATE_LIMIT_NAMESPACE = ${namespace};`);
+      expect(source).toMatch(/RATE_LIMIT_NAMESPACE\}:\$\{/);
+    });
+  }
+
+  it("place-order garde sa propre clé de débit", () => {
+    expect(read("supabase/functions/place-order/index.ts")).toContain('digest("checkout:" + ip)');
   });
 });
 

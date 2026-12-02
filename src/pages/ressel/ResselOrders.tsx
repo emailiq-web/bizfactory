@@ -4,6 +4,7 @@ import { useResselOrders } from "../../lib/queries";
 import { DataTable, type Column } from "../../components/ressel/DataTable";
 import { SearchFilters } from "../../components/ressel/SearchFilters";
 import { StatusBadge } from "../../components/ressel/StatusBadge";
+import { ResselLoadError } from "../../components/ressel/ResselLoadError";
 import type { ResselOrder } from "../../lib/data/ressel";
 
 const columns: Column<ResselOrder>[] = [
@@ -42,7 +43,7 @@ const filterOptions = [
 export default function ResselOrders() {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
-  const { data: allOrders, isLoading } = useResselOrders();
+  const { data: allOrders, isLoading, isError, isFetching, refetch } = useResselOrders();
 
   const filtered = (allOrders || []).filter((o) => {
     if (filter !== "all" && o.status !== filter) return false;
@@ -57,6 +58,9 @@ export default function ResselOrders() {
         <p className="text-foreground/60 text-sm mt-1">Gérez et suivez toutes vos ventes</p>
       </div>
 
+      {isError ? (
+        <ResselLoadError message="Impossible de charger les commandes." retry={() => void refetch()} retrying={isFetching} />
+      ) : <>
       <SearchFilters
         search={search} onSearchChange={setSearch}
         filter={filter} onFilterChange={setFilter}
@@ -71,6 +75,7 @@ export default function ResselOrders() {
         rowKey={(o) => o.id}
         emptyMessage="Aucune commande trouvée"
       />
+      </>}
     </div>
   );
 }

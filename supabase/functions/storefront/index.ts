@@ -24,6 +24,10 @@ const bodySchema = z.object({
   subdomain: z.string().regex(/^[a-z0-9][a-z0-9-]{1,62}$/i),
 });
 
+// La clé de débit est préfixée par le nom de la fonction : la RPC ne stocke
+// qu'un compteur par clé, donc sans préfixe la vitrine, la waitlist et la
+// newsletter partageaient le même quota.
+const RATE_LIMIT_NAMESPACE = "storefront";
 const RATE_LIMIT_PER_MINUTE = 60;
 
 async function sha256(value: string): Promise<string> {
@@ -49,7 +53,7 @@ serve(async (req) => {
     const { subdomain } = await parseBody(req, bodySchema);
     const db = createServiceClient();
 
-    const clientKey = await sha256(clientIp(req));
+    const clientKey = await sha256(`${RATE_LIMIT_NAMESPACE}:${clientIp(req)}`);
     const { data: rate, error: rateError } = await db.rpc("consume_public_rate_limit", {
       p_client_key: clientKey,
       p_limit: RATE_LIMIT_PER_MINUTE,

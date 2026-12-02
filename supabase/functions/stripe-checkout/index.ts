@@ -1,10 +1,8 @@
 /**
  * Création d'une session Checkout abonnement — version durcie.
  *
- * Anciennement publique : priceId, userId, e-mail et URLs de retour venaient
- * du navigateur. Désormais : JWT vérifié, identité et e-mail lus en base,
- * priceId limité à la liste blanche configurée côté serveur, URLs de retour
- * construites depuis PUBLIC_APP_URL (aucune redirection ouverte).
+ * Le navigateur ne transmet qu'un nom de plan fermé. Identité, remise, tarif
+ * récurrent et URLs de retour sont établis côté serveur après vérification JWT.
  */
 import Stripe from "npm:stripe@14.25.0";
 import { serve } from "https://deno.land/std@0.192.0/http/server.ts";
@@ -20,9 +18,14 @@ import {
   requireMethod,
   requireUser,
 } from "../_shared/security.ts";
-import { resolvePlanFromPriceId, type StripePriceIds } from "../_shared/stripe_plans.ts";
+import {
+  expectedAmountCents,
+  FLOW_PLAN,
+  PLAN_LABELS,
+  userHasEarlyAccess,
+} from "../_shared/checkout.ts";
 
-const bodySchema = z.object({ priceId: z.string().min(1) });
+const bodySchema = z.object({ plan: z.enum(["starter", "pro", "enterprise"]) });
 
 function getStripe(): Stripe {
   const key = (Deno.env.get("STRIPE_SECRET_KEY") || "").trim();
@@ -54,17 +57,12 @@ serve(async (req) => {
   try {
     requireMethod(req);
     const { userId, supabase } = await requireUser(req);
-    const { priceId } = await parseBody(req, bodySchema);
-    await enforceRateLimit(createServiceClient(), userId, "payment");
+    const { plan } = await parseBody(req, bodySchema);
+    const service = createServiceClient();
+    await enforceRateLimit(service, userId, "payment");
 
-    const priceIds: StripePriceIds = {
-      starter: Deno.env.get("STRIPE_STARTER_PRICE_ID") || "",
-      pro: Deno.env.get("STRIPE_PRO_PRICE_ID") || "",
-      enterprise: Deno.env.get("STRIPE_ENTERPRISE_PRICE_ID") || "",
-    };
-    // Aucune valeur inconnue ne peut être envoyée à Stripe : liste blanche serveur.
-    const plan = resolvePlanFromPriceId(priceId, priceIds);
-    if (!plan) throw new HttpError(400, "invalid_price", "Offre inconnue");
+    const earlyAccess = await userHasEarlyAccess(service, userId);
+    const amount = expectedAmountCents(FLOW_PLAN, plan, earlyAccess);
 
     const { data: profile, error } = await supabase
       .from("profiles")
@@ -78,15 +76,23 @@ serve(async (req) => {
     const session = await stripe.checkout.sessions.create({
       mode: "subscription",
       payment_method_types: ["card"],
-      line_items: [{ price: priceId, quantity: 1 }],
+      line_items: [{
+        price_data: {
+          currency: "eur",
+          unit_amount: amount,
+          recurring: { interval: "month" },
+          product_data: { name: `BizFactory ${PLAN_LABELS[plan]}` },
+        },
+        quantity: 1,
+      }],
       customer_email: profile.email,
       client_reference_id: userId,
-      metadata: { user_id: userId, plan },
-      success_url: `${origin}/settings?session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${origin}/pricing`,
-      subscription_data: { metadata: { user_id: userId, plan } },
+      metadata: { user_id: userId, plan, early_access: String(earlyAccess) },
+      success_url: `${origin}/pricing?checkout=subscription_pending`,
+      cancel_url: `${origin}/plan-checkout/${plan}?checkout=cancelled`,
+      subscription_data: { metadata: { user_id: userId, plan, early_access: String(earlyAccess) } },
     });
-    return jsonResponse({ sessionId: session.id, url: session.url });
+    return jsonResponse({ sessionId: session.id, url: session.url, amount });
   } catch (error) {
     return errorResponse(error);
   }

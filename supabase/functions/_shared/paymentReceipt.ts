@@ -60,6 +60,7 @@ function amountLabel(minor: number | null | undefined, currency: string | null |
 }
 
 async function deliverReceipt(
+  service: ReceiptDatabase,
   recipientEmail: string,
   reference: string,
   details: EmailDetails,
@@ -69,10 +70,33 @@ async function deliverReceipt(
     recipientEmail,
     details,
   });
-  // La fenêtre d'idempotence Resend est de 24 h : un même payment ID ne
-  // produit qu'un seul reçu, même si Stripe rejoue l'événement.
+  const { data: claim, error: claimError } = await service.rpc("claim_payment_receipt", {
+    p_reference: reference,
+  });
+  if (claimError) throw new HttpError(503, "receipt_tracking_unavailable", "Suivi du reçu indisponible");
+  if (claim === "sent") return;
+  if (claim === "needs_review") throw new HttpError(503, "receipt_needs_review", "Reçu à vérifier manuellement");
+  if (claim !== "claimed") throw new HttpError(503, "receipt_in_progress", "Envoi du reçu en cours");
+
+  // Resend déduplique pendant 24 h. Le suivi persistant empêche aussi un
+  // nouvel envoi après cette fenêtre si le reçu a déjà été accepté.
   const idempotencyKey = `bf-payment-${await sha256Hex(reference)}`;
-  await sendConfiguredEmail("payment_receipt", message, idempotencyKey);
+  try {
+    const result = await sendConfiguredEmail("payment_receipt", message, idempotencyKey);
+    if (result.mock) throw new HttpError(503, "email_unavailable", "Envoi du reçu indisponible");
+  } catch (error) {
+    const { error: finishError } = await service.rpc("finish_payment_receipt", {
+      p_reference: reference, p_accepted: false,
+    });
+    if (finishError) throw new HttpError(503, "receipt_tracking_unavailable", "Suivi du reçu indisponible");
+    throw error;
+  }
+  const { data: finished, error: finishError } = await service.rpc("finish_payment_receipt", {
+    p_reference: reference, p_accepted: true,
+  });
+  if (finishError || finished !== true) {
+    throw new HttpError(503, "receipt_tracking_unavailable", "Suivi du reçu indisponible");
+  }
 }
 
 async function sendStoreReceipt(
@@ -123,7 +147,7 @@ async function sendStoreReceipt(
     throw new HttpError(409, "receipt_verification_failed", "Montant incohérent");
   }
 
-  await deliverReceipt(String(order.customer_email), paymentId, {
+  await deliverReceipt(service, String(order.customer_email), paymentId, {
     reference: paymentId,
     amountLabel: amountLabel(session.amount_total, session.currency),
     productLabel: "Commande",
@@ -190,7 +214,7 @@ async function sendPaymentIntentReceipt(
     throw new HttpError(409, "receipt_verification_failed", "Produit inconnu");
   }
 
-  await deliverReceipt(String(profile.email), pi.id, {
+  await deliverReceipt(service, String(profile.email), pi.id, {
     reference: pi.id,
     amountLabel: amountLabel(pi.amount, pi.currency),
     productLabel,

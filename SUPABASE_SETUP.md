@@ -1,6 +1,6 @@
 # 🗄️ Supabase — BizFactory
 
-**Statut : schéma initial (00/01/02) déployé et vérifié ; l'état exact des migrations 09 à 22 sur le projet live doit être confirmé par les requêtes du § 6.** Le Management API renvoie `403 — account does not have the necessary privileges` : `supabase migration list --linked` ne peut pas servir de preuve. Des RPC ont déjà été observées absentes par le passé (`activate_license_key`, `activate_pack_key`, `consume_quota_credit`, `record_webhook_event`, `sync_stripe_subscription`, `reserve_store_checkout`, `finish_store_checkout`, `admin_generate_license_key`, `consume_admin_proof` ; erreurs `PGRST202`/`PGRST205`) tandis que d'autres éléments (08, 11, 19, 20, 21) ont été signalés comme appliqués : **ne rien déduire d'un relevé ancien**. Les migrations 20/21/22 durcissent les droits (preuve TOTP consommée, RLS owner-scoped, grants `anon` minimaux) et doivent être appliquées dans cet ordre, **22 en dernier**. Ce document décrit la procédure, les vérifications à exécuter sur le projet canonique et les points de sécurité restant à revoir.
+**Statut : schéma initial (00/01/02) déployé et vérifié ; l'état exact des migrations 09 à 22 sur le projet live doit être confirmé par les requêtes du § 6.** Le Management API renvoie `403 — account does not have the necessary privileges` : `supabase migration list --linked` ne peut pas servir de preuve. Des RPC ont déjà été observées absentes par le passé (`activate_license_key`, `activate_pack_key`, `consume_quota_credit`, `record_webhook_event`, `sync_stripe_subscription`, `reserve_store_checkout`, `finish_store_checkout`, `admin_generate_license_key`, `consume_admin_proof` ; erreurs `PGRST202`/`PGRST205`) tandis que d'autres éléments (08, 11, 19, 20, 21) ont été signalés comme appliqués : **ne rien déduire d'un relevé ancien**. Les migrations 20/21/22 durcissent les droits (preuve TOTP consommée, RLS owner-scoped, grants `anon` minimaux) et doivent être appliquées dans cet ordre, **22 après 20 et 21** ; les migrations 23 à 28 sont additives et viennent ensuite (voir le § 6 pour l'état attendu). Ce document décrit la procédure, les vérifications à exécuter sur le projet canonique et les points de sécurité restant à revoir.
 
 ---
 
@@ -72,8 +72,14 @@ Trois migrations historiques, appliquées dans cet ordre. Pour les migrations `0
 | `supabase/migrations/20_security_hardening.sql` | Secrets 2FA déplacés dans `admin_2fa_state`, preuve TOTP de 15 min, RPC admin protégées, grants navigateur réduits. |
 | `supabase/migrations/21_admin_license_rpc.sql` | `admin_generate_license_key` / `admin_revoke_license_key` : génération et révocation côté base, validations `invalid_plan` / `invalid_price` / `license_not_found`. |
 | `supabase/migrations/22_tenant_hardening.sql` | Policies owner-scoped, `consume_admin_proof()` (preuve consommée), rôles et garde-fous de 20 restaurés, `can_access_team_invite(text)` protégé par `CASE`, grants `anon` minimaux réaccordés. |
+| `supabase/migrations/23_ressel_admin_settings.sql` | Maintenance Ressel et export admin de la liste d'attente (preuve TOTP obligatoire). |
+| `supabase/migrations/24_bank_import_fingerprints.sql` | Dédoublonnage des imports de relevés bancaires (`import_fingerprint`, index unique partiel). |
+| `supabase/migrations/25_scraped_products_authenticated_read.sql` | Lecture authentifiée des produits importés. |
+| `supabase/migrations/26_newsletter.sql` | Abonnés, campagnes et livraisons de la newsletter. |
+| `supabase/migrations/27_payment_receipt_delivery.sql` | Suivi des reçus de paiement par référence (retentatives idempotentes). |
+| `supabase/migrations/28_waitlist_email_confirmation.sql` | Confirmation d'adresse obligatoire pour la liste d'attente. |
 
-`supabase/setup/00_SETUP_ALL.sql` contient désormais 21 puis 22, **22 en dernier** : toute réapplication de `00_schema_complete.sql` ou `01_app_compat.sql` réintroduit des grants et policies permissifs et doit être suivie de 20 → 21 → 22 (au minimum 22).
+`supabase/setup/00_SETUP_ALL.sql` contient désormais 21 → 22 → 23 à 28 : toute réapplication de `00_schema_complete.sql` ou `01_app_compat.sql` réintroduit des grants et policies permissifs et doit être suivie de 20 → 21 → 22 (au minimum 22).
 
 ### Ce que fait `01_app_compat.sql`
 

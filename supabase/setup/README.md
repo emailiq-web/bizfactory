@@ -24,7 +24,7 @@ Redémarrer `npm run dev` après modification. Ne jamais mettre la clé
 Dashboard Supabase → **SQL Editor** → coller tout le contenu de
 `00_SETUP_ALL.sql` → **Run**.
 
-Ce fichier concatène, dans le bon ordre, 22 migrations :
+Ce fichier concatène les migrations dans le bon ordre, jusqu'à la section `29` :
 
 - `00_schema_complete.sql` (base consolidée, idempotente)
 - `01_app_compat.sql` … `15_conversion_offers.sql`
@@ -38,9 +38,62 @@ Ce fichier concatène, dans le bon ordre, 22 migrations :
   `issue_payment_license`. La liste d'attente et l'éligibilité à la remise sont
   des sources de vérité côté serveur : aucune écriture depuis le navigateur ;
 - `20260519_bot_channels.sql`, `20260519_scraped_products.sql`, `20260525_store_deploy.sql`
+- `19_pack_activation_rpc.sql` … `28_waitlist_email_confirmation.sql` —
+  durcissements RLS, preuve 2FA admin, réglages Ressel, newsletter, suivi des
+  reçus de paiement et confirmation de la liste d'attente.
 
 Les anciennes `00001_*` … `00007_*` ne sont **pas** rejouées : elles sont déjà
-fusionnées dans `00_schema_complete.sql`.
+fusionnées dans `00_schema_complete.sql` et déplacées dans
+[`migrations/archive/`](../migrations/archive/) — deux d'entre elles portaient
+le même numéro `00001`, ce qui rendait tout `supabase db push` ambigu. Le bundle
+reste la seule source de vérité.
+
+Les migrations 23 à 28 sont **incluses dans le bundle** : une installation neuve
+n'a rien d'autre à exécuter. Les paragraphes suivants détaillent leur rôle et
+servent de procédure de rattrapage si votre base a été créée avec une version
+antérieure du bundle (appliquez alors uniquement celles qui manquent, dans
+cet ordre).
+
+[La migration 23](../migrations/23_ressel_admin_settings.sql) ajoute la
+maintenance Ressel et l’export admin de la liste d’attente. La modification du
+mode maintenance exige une preuve TOTP administrateur et alimente le journal
+Ressel. La migration initialise la maintenance à l’arrêt.
+
+[La migration 24](../migrations/24_bank_import_fingerprints.sql) ajoute le
+dédoublonnage des imports de relevés bancaires (colonne `import_fingerprint` +
+index unique partiel par propriétaire). Les migrations `23` et `24` sont
+idempotentes et peuvent être rejouées sans risque.
+
+[La migration 25](../migrations/25_scraped_products_authenticated_read.sql)
+ouvre la lecture authentifiée des produits importés, et
+[la migration 26](../migrations/26_newsletter.sql) crée la newsletter
+(abonnés, campagnes, livraisons). Déployer ensuite les Edge Functions
+`newsletter-optin` (JWT désactivé) et `newsletter-campaign` (JWT activé). Les
+secrets `RESEND_API_KEY` et `FROM_EMAIL` doivent être configurés côté Supabase.
+Les adresses déjà inscrites à la waitlist ne sont pas ajoutées à la newsletter :
+chaque personne doit cocher la nouvelle case et confirmer son adresse par
+e-mail.
+
+[La migration 27](../migrations/27_payment_receipt_delivery.sql) suit l'état
+des reçus par référence de paiement pour permettre une nouvelle tentative après
+un échec d'envoi sans doubler un reçu déjà accepté. Un envoi incertain de plus
+de 24 h passe en vérification manuelle ; il ne repart pas automatiquement après
+la fenêtre d'idempotence de Resend. Les références de paiements antérieurs sont
+aussi placées en vérification manuelle pour éviter qu'un ancien webhook renvoie
+un reçu déjà reçu.
+
+[La migration 28](../migrations/28_waitlist_email_confirmation.sql) exige la
+confirmation de l'adresse sur la liste d'attente. Déployer ensuite
+`waitlist-welcome` mis à jour et `waitlist-confirm` (JWT désactivé). Les
+adresses déjà enregistrées ne sont pas marquées confirmées automatiquement :
+leurs propriétaires peuvent saisir à nouveau leur adresse pour recevoir un
+lien. L'export administrateur ne contient alors que les adresses confirmées.
+
+[La migration 29](../migrations/29_newsletter_delivery_retry_window.sql) limite
+la relance d'un envoi newsletter incertain à la fenêtre d'idempotence de 24 h.
+Les anciens échecs dont l'heure du premier envoi est inconnue passent en
+vérification manuelle pour éviter un doublon. L'appliquer avant de déployer
+`newsletter-campaign` mis à jour.
 
 Vérification après exécution :
 
@@ -139,9 +192,9 @@ du bouton « Accès bêta admin » n'est jamais envoyé.
 
 ## Étape 5 — Stripe (quand vous voulez vendre)
 
-- Créer les 3 prix réels et reporter leurs IDs dans le `.env`
-  (`VITE_STRIPE_STARTER_PRICE_ID`, `VITE_STRIPE_PRO_PRICE_ID`,
-  `VITE_STRIPE_ENTERPRISE_PRICE_ID`) et dans les secrets Supabase.
+- Configurer Stripe en mode test pour les essais, puis en mode production avec
+  `STRIPE_SECRET_KEY`. Les tarifs récurrents sont créés côté serveur depuis le
+  catalogue contrôlé ; aucun ID de prix Stripe n'est fourni par le navigateur.
 - Dashboard Stripe → Webhooks → ajouter :
   `https://cxjjvedlfalkrtmghiqr.supabase.co/functions/v1/stripe-webhook-secure`
   avec `checkout.session.completed`, `checkout.session.expired`,

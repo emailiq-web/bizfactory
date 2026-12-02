@@ -11,6 +11,7 @@ import { useNavigate } from "react-router-dom";
 import { GlassCard } from "../../components/GlassCard";
 import { cn } from "../../lib/utils";
 import { computeMargin } from "../../lib/margin";
+import { ResselLoadError } from "../../components/ressel/ResselLoadError";
 import {
   useResselStats, useResselRecentOrders, useResselBestProducts, useResselMonthlyRevenue,
   useResselPlatformRevenue, useResselAlerts, useResselStockForecasts, useResselSalesMargin,
@@ -84,7 +85,7 @@ function EmptyWork({ children }: { children: React.ReactNode }) {
 export default function ResselOverview() {
   const navigate = useNavigate();
   const [purchaseOpen, setPurchaseOpen] = useState(false);
-  const { data: stats, isLoading: statsLoading } = useResselStats();
+  const { data: stats, isLoading: statsLoading, isError: statsError, isFetching: statsFetching, refetch: reloadStats } = useResselStats();
   const { data: recentOrders, isLoading: ordersLoading } = useResselRecentOrders();
   const { data: products, isLoading: productsLoading } = useResselBestProducts();
   const { data: monthlyRevenue, isLoading: revenueLoading } = useResselMonthlyRevenue();
@@ -305,7 +306,8 @@ export default function ResselOverview() {
       </m.div>
 
       {/* ── Chiffres d'ensemble ── */}
-      {statsLoading ? <StatsSkeleton /> : (
+      {statsError ? <ResselLoadError message="Impossible de charger les indicateurs Ressel." retry={() => void reloadStats()} retrying={statsFetching} />
+        : statsLoading ? <StatsSkeleton /> : (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           {kpis.map((k) => {
             const Icon = k.icon;

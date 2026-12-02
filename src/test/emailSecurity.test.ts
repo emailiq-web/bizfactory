@@ -32,7 +32,7 @@ describe("e-mails transactionnels — contrat serveur", () => {
       expect(source).not.toMatch(/\b(input|payload|body)\.(to|subject|html|body)\b/);
       expect(source).not.toContain("recipientEmail");
     }
-    expect(client).toContain('invokeEdge<{ success: boolean }>("send-email-secure", { operation })');
+    expect(client).toContain('invokeEdge<{ success: boolean; mock?: boolean }>("send-email-secure", { operation })');
     expect(client).not.toMatch(/\b(to|subject|html|recipient)\s*:/);
   });
 
@@ -58,7 +58,8 @@ describe("e-mails transactionnels — contrat serveur", () => {
 
   it("l'envoi est centralisé, idempotent et ne journalise pas le destinataire", () => {
     expect(delivery).toContain('"Idempotency-Key"');
-    expect(delivery).toContain("mock send (email non envoye)");
+    expect(delivery).toContain('throw new HttpError(503, "email_unavailable"');
+    expect(delivery).toContain('typeof acknowledgement?.id !== "string"');
     expect(delivery).not.toMatch(/console\.(log|error)\([^\n]*(message\.to|apiKey|idempotencyKey)/);
     expect(delivery).not.toContain("Deno.env.get(\"RESEND_API_KEY\")?.slice");
     for (const source of [secure, alias]) {

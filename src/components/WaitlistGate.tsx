@@ -103,12 +103,6 @@ export default function WaitlistGate({ config }: WaitlistGateProps) {
     setError("Vérification annulée.");
   };
 
-  const handleSubscribe = async (email: string) => {
-    // Persistance serveur puis e-mail de confirmation. Toute erreur est
-    // propagée pour que l'UI n'affiche pas une confirmation mensongère.
-    await subscribeToWaitlist(email);
-  };
-
   const handleEarlyAccess = () => {
     // Parcours dédié : 35 € une fois, puis -60 % sur les abonnements mensuels.
     // On verrouille la navigation avant de quitter la liste d'attente.
@@ -125,7 +119,7 @@ export default function WaitlistGate({ config }: WaitlistGateProps) {
         betaLabel={config.betaLabel}
         onAdminBeta={handleAdminBeta}
         onEarlyAccess={handleEarlyAccess}
-        onSubscribe={handleSubscribe}
+        onSubscribe={subscribeToWaitlist}
       />
 
       {showAdminLogin && (

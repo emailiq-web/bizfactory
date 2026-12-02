@@ -4,8 +4,12 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 // useAuth est la source de vérité pour le rôle et l'état de chargement.
 const mockUseAuth = vi.fn();
+const mockMaintenance = vi.fn();
 vi.mock("../context/AuthContext", () => ({
   useAuth: () => mockUseAuth(),
+}));
+vi.mock("../lib/resselMaintenance", () => ({
+  useResselMaintenance: () => mockMaintenance(),
 }));
 
 import { ResselGuard } from "../components/ResselGuard";
@@ -33,7 +37,23 @@ function renderGuard() {
 }
 
 describe("ResselGuard — rechargement et autorité", () => {
-  beforeEach(() => mockUseAuth.mockReset());
+  beforeEach(() => {
+    mockUseAuth.mockReset();
+    mockMaintenance.mockReturnValue({ data: false });
+  });
+
+  it("bloque un revendeur pendant la maintenance tout en laissant entrer l’admin", () => {
+    mockMaintenance.mockReturnValue({ data: true });
+    setAuth({ id: "merchant-a", role: "ressel" });
+    const view = renderGuard();
+    expect(screen.getByRole("status")).toHaveTextContent("Ressel est en maintenance");
+    expect(screen.queryByText("Contenu Ressel")).not.toBeInTheDocument();
+    view.unmount();
+
+    setAuth({ id: "admin-a", role: "admin" });
+    renderGuard();
+    expect(screen.getByText("Contenu Ressel")).toBeInTheDocument();
+  });
 
   it("attend la restauration de la session avant de décider (rechargement)", () => {
     // Pendant le rechargement, même sans user connu, on ne redirige pas :

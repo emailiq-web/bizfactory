@@ -21,7 +21,7 @@ dans tout script ; ne pas coder le ref en dur dans le code applicatif).
 | Token Supabase Management (ou accès SQL dashboard avec droits Owner) | appliquer les migrations, lire `pg_policies` |
 | CLI Supabase installée et authentifiée | `supabase link`, `supabase db push`, `supabase secrets set`, `supabase functions deploy` |
 | Secrets serveur OpenAI, Resend, RapidAPI, Vercel, E2B | remplacer les clés exposées dans le bundle |
-| Tableau de bord Stripe (mode test puis production) | webhook signé + price IDs |
+| Tableau de bord Stripe (mode test puis production) | clé API + webhook signé |
 | Accès DNS O2Switch + hébergement O2Switch | domaine apex, `www`, publication de `dist/` et HTTPS |
 
 **Sauvegarde avant toute chose** : snapshot/dump de la base Supabase. Les migrations
@@ -57,13 +57,14 @@ dans tout script ; ne pas coder le ref en dur dans le code applicatif).
     - `22_tenant_hardening.sql` — RLS owner-scoped, `consume_admin_proof()`
       (preuve consommée), rôles et garde-fous de 20 restaurés,
       `can_access_team_invite(text)` protégé par `CASE`, grants `anon` minimaux
-      réaccordés. **Doit rester la dernière migration appliquée.**
+      réaccordés. **Doit rester appliquée après 20 et 21** (les migrations
+      suivantes, 23 à 29, sont additives et idempotentes).
 3. `supabase db push` (ou collage SQL dans l'éditeur Supabase avec droits Owner si le CLI n'a pas accès au pooler). La Management API canonique renvoie `403 — account does not have the necessary privileges` : utiliser l'éditeur SQL.
 4. **Ne pas rejouer** `00_schema_complete.sql` ni `01_app_compat.sql` sur le live sans
    rejouer ensuite `20` → `21` → `22` : ces fichiers réaccordent des grants `anon`
    larges et des policies permissives (`license_keys`, `orders`, `coupons`,
    `reviews`, `is_admin()`). Le script complet
-   `supabase/setup/00_SETUP_ALL.sql` contient désormais 21 puis 22 **en dernier** :
+   `supabase/setup/00_SETUP_ALL.sql` contient désormais 21 → 22 → 23 à 29 :
    il est adapté à un **projet vierge**, pas à une base déjà migrée.
 
 ---
@@ -190,14 +191,12 @@ supabase secrets set \
   VERCEL_TOKEN=... \
   E2B_API_KEY=... \
   STRIPE_SECRET_KEY=... \
-  STRIPE_WEBHOOK_SECRET=... \
-  STRIPE_STARTER_PRICE_ID=price_... \
-  STRIPE_PRO_PRICE_ID=price_... \
-  STRIPE_ENTERPRISE_PRICE_ID=price_...
+  STRIPE_WEBHOOK_SECRET=...
 ```
 
-Le plan est résolu **côté serveur** depuis les price IDs et la table `subscriptions` :
-ni un `nickname`, ni une métadonnée client, ni un champ de formulaire ne peut changer un plan.
+Le checkout mensuel fixe le tarif côté serveur et crée un prix Stripe récurrent. Le webhook
+vérifie le plan inscrit par le checkout authentifié, puis le montant, la devise et la
+périodicité relus auprès de Stripe avant d'activer l'abonnement. Aucun montant ne vient du navigateur.
 
 ---
 
@@ -260,8 +259,8 @@ Utiliser le dashboard pour les Edge Functions, pas la CLI.
 3. Copier le *signing secret* dans `STRIPE_WEBHOOK_SECRET` (étape 3).
 4. **Supprimer/désactiver l'ancien endpoint** pointant vers `stripe-webhook` :
    les deux machines ont été durcies dans `b642ec3` et résolvent toutes deux le plan
-   depuis les price IDs configurés côté serveur (`resolvePlanFromPriceId`, plus de
-   repli `nickname`). La redirection vers `stripe-webhook-secure` reste l'étape
+   depuis les métadonnées serveur et le montant/périodicité réellement lus sur
+   l'abonnement Stripe. La redirection vers `stripe-webhook-secure` reste l'étape
    canonique : elle évite de maintenir deux endpoints et garantit l'idempotence via
    la table dédiée.
 5. Tester avec « Envoyer un événement de test » puis `stripe trigger checkout.session.completed`.
@@ -431,7 +430,7 @@ les secrets sont renseignés dans le Dashboard Supabase ou la CLI locale, jamais
 | Appliquer les migrations Supabase 09–19 | Crée les RPC atomiques (`activate_license_key`, `activate_pack_key`, `consume_quota_credit`, `record_webhook_event`, `sync_stripe_subscription`, `reserve_store_checkout`, `finish_store_checkout`, `grant_early_access`, `issue_payment_license`, `join_waitlist`) et durcit le RLS licences/commandes | `supabase migration list --linked` ne montre aucun écart ; requêtes `pg_policies` de l'étape 2 conformes ; plus d'erreur `PGRST202`/`PGRST205` |
 | Appliquer 20 → 21 → 22, **22 en dernier** | Preuve TOTP consommée par les RPC admin, génération/révocation des licences côté base, RLS owner-scoped, `is_admin()` retiré à `anon` ; lectures publiques conservées | Requêtes de l'étape 2 et du § 6 de `SUPABASE_SETUP.md` conformes : `anon_is_admin = false`, `anon_storefront/waitlist/settings/coupons = true`, 0 policy `anon` appelant `is_admin()`, signatures et garde-fous RPC présents |
 | Déployer les Edge Functions durcies, y compris `confirm-payment` et les deux webhooks via `deploy-functions.ps1` | Remplace les versions antérieures ; applique la posture 14 `true` / 7 `false` | Chaque fonction répond (pas de `404`) ; `verify_jwt` lu dans `config.toml` ; `POST /functions/v1/storefront` → `200`/`404`, jamais `500` |
-| Définir les price IDs Stripe côté serveur (`STRIPE_*_PRICE_ID`) | Permet la résolution du plan par `resolvePlanFromPriceId()`, sans repli `nickname` | Les IDs de prix correspondent aux plans de `STRIPE_PLANS` ; aucun montant n'est accepté depuis le navigateur |
+| Déployer le checkout récurrent calculé côté serveur | Crée une ligne récurrente mensuelle depuis le catalogue fermé (2 900, 7 900 ou 19 900 centimes, remise conditionnelle vérifiée en base) | Session Stripe en mode abonnement ; le webhook recalcule le montant attendu et vérifie devise et intervalle avant activation |
 | Brancher le webhook signé `stripe-webhook-secure` | Plan et abonnement écrits de façon idempotente depuis un événement authentifié | Événement de test → `200`, seconde livraison ignorée (table d'idempotence 13) ; ancien endpoint désactivé |
 | Poser `PUBLIC_APP_URL` dans les secrets Supabase | Débloque `place-order` / `stripe-checkout` (sinon `503 app_url_missing`) | Un checkout de test renvoie une URL `https` valide ; aucune origine fabriquée dans le code |
 
@@ -527,8 +526,9 @@ Exécuter ensuite dans l'éditeur SQL **`docs/LIVE_SECURITY_CHECK.sql` en entier
 `security definer`, de la consommation atomique de la preuve 2FA et du régime
 lecture seule des parrainages. Chaque ligne doit afficher `ok = true` et
 `verdict = PASS`. Le détail et l'interprétation restent dans le § 2 (dont
-20/21/22) et le § 6 de `SUPABASE_SETUP.md` : 22 doit être la dernière migration
-appliquée, aucune policy `anon` ne doit appeler `is_admin()`, et les lectures
+20/21/22) et le § 6 de `SUPABASE_SETUP.md` : 22 doit être appliquée après 20 et
+21 (les migrations 23 à 28 sont additives et viennent ensuite), aucune policy
+`anon` ne doit appeler `is_admin()`, et les lectures
 anonymes nécessaires au checkout doivent rester possibles. Le contrôle de
 concurrence HTTP de la preuve 2FA (§ 2.1) complète ce script : un SQL correct
 ne prouve pas à lui seul le comportement sous deux appels simultanés.
@@ -573,15 +573,12 @@ Checklist avant d'accepter le premier encaissement live :
       qu'il est chargé via le graphe de modules, pas par une balise `script`
       directe : l'analyse des seuls assets référencés par `index.html` donnait
       un faux négatif.
-- [ ] Les trois `STRIPE_*_PRICE_ID` côté serveur correspondent à des prix live :
-      ils sont lus par `Deno.env` dans `stripe-checkout` et validés en liste
-      blanche par `resolvePlanFromPriceId`. Leur absence du bundle frontend est
-      attendue et conforme (aucun price ID n'est envoyé par le navigateur).
-      Les empreintes SHA-256 tronquées relevées dans les secrets Supabase
-      (`88b2d445af09`, `7616735dc136`, `fc6789d11680`) correspondent exactement
-      aux trois IDs live du catalogue (vérifié le 2026-11-26, valeurs non
-      consignées). Confirmation visuelle des montants/récurrence dans le dashboard
-      Stripe encore en attente d'une session connectée.
+- [ ] Déployer `stripe-checkout` et les deux webhooks après les changements du
+      2026-11-30. Le checkout crée un tarif mensuel serveur à partir du catalogue
+      vérifié ; aucun `STRIPE_*_PRICE_ID` ni `VITE_STRIPE_*_PRICE_ID` n'est requis.
+      Valider en mode test les trois montants, la remise d'accès anticipé (si
+      confirmée en base), les annulations, les renouvellements et les mises à jour
+      webhook avant de reconstruire et publier le front.
 - [ ] Le Tableau de bord Stripe affiche le paiement en `livemode=true`, montant
       et devise égaux à la commande. L'architecture actuelle encaisse sur le
       **compte plateforme BizFactory** : aucun compte connecté (`acct_…`), aucun

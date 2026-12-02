@@ -12,6 +12,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { useResselProducts, useStores } from "../../lib/queries";
+import { ResselLoadError } from "../../components/ressel/ResselLoadError";
 import { publicProductLink, setResselProductPublication } from "../../lib/resselPublish";
 import {
   computeMargin,
@@ -84,7 +85,7 @@ export default function ResselProducts() {
   const [filter, setFilter] = useState("all");
   const [feedback, setFeedback] = useState<{ id: string; text: string; ok: boolean } | null>(null);
   const [publishingId, setPublishingId] = useState<string | null>(null);
-  const { data: products = [], isLoading } = useResselProducts();
+  const { data: products = [], isLoading, isError, isFetching, refetch } = useResselProducts();
   const { data: stores = [] } = useStores();
   const queryClient = useQueryClient();
 
@@ -172,7 +173,10 @@ export default function ResselProducts() {
         <p className="text-foreground/60 text-sm mt-1">Gérez votre inventaire de produits revendus</p>
       </div>
 
-      {!isLoading && (
+      {isError && (
+        <ResselLoadError message="Impossible de charger le catalogue." retry={() => void refetch()} retrying={isFetching} />
+      )}
+      {!isLoading && !isError && (
         <KpiRow items={[
           { icon: Package, label: "Produits actifs", value: activeProducts.toString(), color: "from-emerald-400 to-teal-500" },
           { icon: TrendingUp, label: "Marge moyenne", value: avgMargin != null ? `${avgMargin} %` : "—", color: "from-blue-400 to-indigo-500" },
@@ -302,7 +306,7 @@ export default function ResselProducts() {
         })}
       </div>
 
-      {!isLoading && filtered.length === 0 && (
+      {!isLoading && !isError && filtered.length === 0 && (
         <div className="text-center py-12 text-foreground/50 text-sm">Aucun produit trouvé</div>
       )}
     </div>

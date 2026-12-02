@@ -77,6 +77,11 @@ serve(async (req) => {
     if (profileError) throw new HttpError(500, "server_config", "Profil indisponible");
 
     if (body.action === "send") {
+      const apiKey = Deno.env.get("RESEND_API_KEY")?.trim();
+      const from = Deno.env.get("FROM_EMAIL")?.trim();
+      if (!apiKey || !from || !caller.email) {
+        throw new HttpError(503, "email_unavailable", "Envoi indisponible");
+      }
       const code = newCode();
       const hash = await sha256(`${code}:${userId}`);
       const { error } = await service
@@ -90,23 +95,22 @@ serve(async (req) => {
         .eq("id", userId);
       if (error) throw new HttpError(500, "server_config", "Enregistrement impossible");
 
-      const apiKey = Deno.env.get("RESEND_API_KEY") || "";
-      if (!apiKey) {
-        // Aucun code renvoyé, y compris en développement.
-        console.log("[admin-verify] email code generated (RESEND_API_KEY absent)");
-        return jsonResponse({ success: true, mock: true });
-      }
       const res = await fetch("https://api.resend.com/emails", {
         method: "POST",
+        signal: AbortSignal.timeout(10_000),
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
         body: JSON.stringify({
-          from: Deno.env.get("FROM_EMAIL") || "noreply@example.com",
-          to: [caller.email || ""],
+          from,
+          to: [caller.email],
           subject: "Code de vérification administrateur",
           html: `<p>Votre code de vérification BizFactory : <strong>${code}</strong></p><p>Il expire dans 10 minutes.</p>`,
         }),
-      });
-      if (!res.ok) throw new HttpError(502, "email_error", "Envoi impossible");
+      }).catch(() => null);
+      if (!res?.ok) throw new HttpError(502, "email_error", "Envoi impossible");
+      const acknowledgement = await res.json().catch(() => null);
+      if (typeof acknowledgement?.id !== "string" || !acknowledgement.id.trim()) {
+        throw new HttpError(502, "email_error", "Envoi impossible");
+      }
       return jsonResponse({ success: true });
     }
 

@@ -11,6 +11,7 @@ import {
   PACK_AMOUNTS_CENTS,
   PLAN_AMOUNTS_CENTS,
   verifyPaymentIntent,
+  verifiedRecurringPlan,
 } from "../../supabase/functions/_shared/checkout";
 
 /**
@@ -143,5 +144,36 @@ describe("verifyPaymentIntent", () => {
         paymentIntent: { status: "succeeded", amount: 1160, currency: "eur" },
       }),
     ).toThrow("flow_mismatch");
+  });
+});
+
+describe("verifiedRecurringPlan", () => {
+  const valid = {
+    plan: "pro",
+    earlyAccess: "true",
+    currency: "eur",
+    interval: "month",
+    intervalCount: 1,
+    unitAmount: 3160,
+  };
+
+  it("accepte uniquement le montant mensuel attendu, avec remise confirmée", () => {
+    expect(verifiedRecurringPlan(valid)).toBe("pro");
+  });
+
+  it("garde les anciens abonnements au prix normal compatibles", () => {
+    expect(verifiedRecurringPlan({ ...valid, earlyAccess: undefined, unitAmount: 7900 })).toBe("pro");
+  });
+
+  it("refuse un montant, une devise ou une périodicité différente", () => {
+    expect(verifiedRecurringPlan({ ...valid, unitAmount: 7900 })).toBeNull();
+    expect(verifiedRecurringPlan({ ...valid, currency: "usd" })).toBeNull();
+    expect(verifiedRecurringPlan({ ...valid, interval: "year" })).toBeNull();
+    expect(verifiedRecurringPlan({ ...valid, intervalCount: 2 })).toBeNull();
+  });
+
+  it("refuse un plan ou une éligibilité non reconnus", () => {
+    expect(verifiedRecurringPlan({ ...valid, plan: "unknown" })).toBeNull();
+    expect(verifiedRecurringPlan({ ...valid, earlyAccess: "yes" })).toBeNull();
   });
 });

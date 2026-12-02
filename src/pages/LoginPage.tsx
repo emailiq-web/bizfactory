@@ -16,6 +16,7 @@ import {
 import { Navbar } from "../components/Navbar";
 import { TurnstileGate, type TurnstileGateHandle } from "../components/TurnstileGate";
 import { isCaptchaEnabled, setPostAuthRedirect } from "../lib/authConfig";
+import { authErrorMessage, isAuthErrorCode } from "../lib/authErrors";
 import { safeNextPath, useAuth } from "../context/AuthContext";
 import { isEarlyAccessFocusActive } from "../lib/earlyAccess";
 import "./Login.css";
@@ -28,11 +29,14 @@ const OAUTH_ERRORS: Record<string, string> = {
 
 export default function LoginPage() {
   const navigate = useNavigate();
-  const { signIn, signInWithGoogle, signInWithApple, signInWithMicrosoft, signInWithPhone, verifyPhoneOtp } = useAuth();
+  const { signIn, signInWithGoogle, signInWithApple, signInWithMicrosoft, signInWithPhone, verifyPhoneOtp, resendConfirmation } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
+  const [needsConfirmation, setNeedsConfirmation] = useState(false);
+  const [resendStatus, setResendStatus] = useState<"idle" | "sending" | "sent" | "error">("idle");
+  const [resendMessage, setResendMessage] = useState("");
   const [loading, setLoading] = useState(false);
   const [captchaToken, setCaptchaToken] = useState<string>();
   const captchaRef = useRef<TurnstileGateHandle>(null);
@@ -83,6 +87,9 @@ export default function LoginPage() {
 
   const handleSignIn = async (loginEmail: string, loginPassword: string) => {
     setError("");
+    setNeedsConfirmation(false);
+    setResendStatus("idle");
+    setResendMessage("");
 
     if (isCaptchaEnabled() && !captchaToken) {
       setError("Veuillez valider la vérification captcha");
@@ -110,9 +117,32 @@ export default function LoginPage() {
       const next = loginAttempts + 1;
       setLoginAttempts(next);
       sessionStorage.setItem("bf_login_last_attempt", String(Date.now()));
-      setError(typeof e === "string" ? e : e instanceof Error && e.message ? e.message : "Adresse e-mail ou mot de passe incorrect.");
+      setNeedsConfirmation(isAuthErrorCode(e, "email_not_confirmed"));
+      setError(authErrorMessage(e));
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleResendConfirmation = async () => {
+    if (!email.trim() || resendStatus === "sending") return;
+    if (isCaptchaEnabled() && !captchaToken) {
+      setResendStatus("error");
+      setResendMessage("Validez d'abord la vérification captcha.");
+      return;
+    }
+    setResendStatus("sending");
+    setResendMessage("");
+    try {
+      await resendConfirmation(email.trim(), captchaToken);
+      setResendStatus("sent");
+      setResendMessage("Si ce compte reste à confirmer, un nouveau lien a été envoyé. Vérifiez aussi vos courriers indésirables.");
+    } catch (e) {
+      setResendStatus("error");
+      setResendMessage(authErrorMessage(e, "Impossible de renvoyer le lien pour le moment. Réessayez plus tard."));
+    } finally {
+      captchaRef.current?.reset();
+      setCaptchaToken(undefined);
     }
   };
 
@@ -230,7 +260,11 @@ export default function LoginPage() {
                     autoComplete="email"
                     placeholder="vous@exemple.com"
                     value={email}
-                    onChange={(event) => setEmail(event.target.value)}
+                    onChange={(event) => {
+                      setEmail(event.target.value);
+                      setNeedsConfirmation(false);
+                      setResendStatus("idle");
+                    }}
                     required
                   />
                 </div>
@@ -279,6 +313,15 @@ export default function LoginPage() {
                 {!loading && <ArrowRight size={16} />}
               </button>
             </form>
+
+            {needsConfirmation && (
+              <div className="bf-lg__notice">
+                <button type="button" className="bf-lg__link" disabled={resendStatus === "sending"} onClick={() => void handleResendConfirmation()}>
+                  {resendStatus === "sending" ? "Envoi en cours…" : "Renvoyer le lien de confirmation"}
+                </button>
+                {resendMessage && <p role={resendStatus === "error" ? "alert" : "status"}>{resendMessage}</p>}
+              </div>
+            )}
 
             <div className="bf-lg__sep">ou continuer avec</div>
 

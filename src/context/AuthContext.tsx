@@ -4,6 +4,7 @@ import { supabase, type SupabaseClient } from "../lib/supabase";
 import { getOAuthRedirectTo, getPasswordResetRedirectTo, safeNextPath } from "../lib/authConfig";
 import { usePresenceTracker } from "../lib/realtime";
 import { requestTransactionalEmail } from "../lib/email";
+import { consumePendingConfirmation, rememberPendingConfirmation } from "../lib/pendingConfirmation";
 import type { Subscription } from "../lib/types";
 
 interface User {
@@ -42,6 +43,7 @@ interface AuthContextType {
   verifyPhoneOtp: (phone: string, token: string) => Promise<void>;
   supabase: SupabaseClient;
   resetPassword: (email: string, captchaToken?: string) => Promise<void>;
+  resendConfirmation: (email: string, captchaToken?: string) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -95,11 +97,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } else {
       // Le rôle et la licence sont définis par la base (trigger + RLS).
       // Le navigateur ne peut ni les revendiquer ni les écrire.
-      await supabaseClient.from("profiles").insert({
+      const { error: insertError } = await supabaseClient.from("profiles").insert({
         id: authUser.id,
         email,
         name: (typeof authUser.user_metadata?.name === "string" ? authUser.user_metadata.name : undefined) || email.split("@")[0],
       });
+      // Un doublon (`23505`) signifie que le trigger `handle_new_user` a créé le
+      // profil entre le select et l'insert : le compte est utilisable. Toute
+      // autre erreur (RLS, réseau) doit remonter au lieu d'être ignorée, sinon
+      // l'utilisateur navigue avec un profil inexistant côté base.
+      if (insertError && insertError.code !== "23505") throw insertError;
       if (authUser.user_metadata?.role !== "user") {
         await supabaseClient.auth.updateUser({
           data: { role: "user" },
@@ -143,19 +150,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
     void loadSession();
 
-    const { data: authListener } = supabaseClient.auth.onAuthStateChange(async (_event, session) => {
+    const { data: authListener } = supabaseClient.auth.onAuthStateChange(async (event, session) => {
       try {
         if (session?.user) {
+          const userId = session.user.id;
           const confirmed = Boolean(session.user.email_confirmed_at);
-          if (confirmed && !confirmedUsersRef.current.has(session.user.id)) {
-            // Transition réelle vers une adresse confirmée (ex. : clic sur le
-            // lien de confirmation Supabase). Aucune visite de route ne suffit :
-            // Supabase seul fournit email_confirmed_at, et l'Edge Function
-            // revérifie ce statut depuis le JWT avant tout envoi.
-            confirmedUsersRef.current.add(session.user.id);
-            requestTransactionalEmail("email_confirmed");
+          if (confirmed && !confirmedUsersRef.current.has(userId)) {
+            confirmedUsersRef.current.add(userId);
+            // Trois conditions pour l'e-mail « adresse confirmée » :
+            // 1. l'événement est réel — `INITIAL_SESSION` n'est qu'une session
+            //    restaurée au chargement, jamais une preuve de confirmation ;
+            // 2. le compte vient du fournisseur e-mail — un compte OAuth arrive
+            //    déjà confirmé et n'a rien à confirmer ;
+            // 3. l'inscription non confirmée a bien été vue dans ce navigateur.
+            // Le serveur revérifie ensuite `email_confirmed_at` depuis le JWT.
+            const isEmailProvider = session.user.app_metadata?.provider === "email";
+            if (
+              event !== "INITIAL_SESSION" &&
+              isEmailProvider &&
+              consumePendingConfirmation(userId)
+            ) {
+              requestTransactionalEmail("email_confirmed");
+            }
           } else if (!confirmed) {
-            confirmedUsersRef.current.delete(session.user.id);
+            confirmedUsersRef.current.delete(userId);
           }
           await fetchUser(session.user);
         } else {
@@ -194,6 +212,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       },
     });
     if (error) throw error;
+    // Sans session, l'adresse doit être confirmée : on mémorise l'identifiant
+    // pour reconnaître plus tard le clic sur le lien (voir pendingConfirmation).
+    if (!data.session && data.user?.id) rememberPendingConfirmation(data.user.id);
     // La confirmation e-mail peut empêcher Supabase de créer une session.
     // L'appelant doit pouvoir le savoir au lieu de supposer l'utilisateur connecté.
     return Boolean(data.session);
@@ -252,6 +273,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (error) throw error;
   }, [supabaseClient]);
 
+  /**
+   * Renvoi de l'e-mail de confirmation d'inscription.
+   *
+   * `type: "signup"` ne renvoie rien si l'adresse est déjà confirmée ; l'UI
+   * n'annonce donc jamais « e-mail envoyé » mais « si un compte reste à
+   * confirmer ». Aucun compte n'est créé ni modifié par cet appel.
+   */
+  const resendConfirmation = useCallback(async (email: string, captchaToken?: string) => {
+    const { error } = await supabaseClient.auth.resend({
+      type: "signup",
+      email,
+      options: { emailRedirectTo: getOAuthRedirectTo(), captchaToken },
+    });
+    if (error) throw error;
+  }, [supabaseClient]);
+
   return (
     <AuthContext.Provider value={{
       user,
@@ -265,6 +302,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       signInWithPhone,
       verifyPhoneOtp,
       resetPassword,
+      resendConfirmation,
       supabase: supabaseClient,
     }}>
       {children}

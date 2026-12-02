@@ -23,11 +23,11 @@ export default function BackupTab() {
         <div className="flex items-start gap-3">
           <AlertCircle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
           <div className="space-y-2">
-            <h3 className="font-medium text-foreground">Sauvegarde et restauration non disponibles</h3>
+            <h3 className="font-medium text-foreground">Sauvegardes non vérifiées par BizFactory</h3>
             <p className="text-sm text-foreground/60">
-              BizFactory ne dispose pas encore de sauvegarde automatique ni de restauration.
-              Aucune sauvegarde n'a été créée et aucune action n'est possible depuis cet écran.
-              La protection des données repose aujourd'hui sur les sauvegardes de votre hébergeur.
+              BizFactory ne crée ni ne restaure de sauvegarde depuis cet écran. Le statut, la fréquence
+              et la possibilité de restauration des sauvegardes de l'hébergeur ne sont pas vérifiés ici.
+              Vérifiez ces paramètres dans la console de votre fournisseur de base de données.
             </p>
           </div>
         </div>
@@ -35,7 +35,7 @@ export default function BackupTab() {
 
       <GlassCard className="p-6">
         <h3 className="font-medium text-foreground mb-3">Historique des sauvegardes</h3>
-        <p className="text-sm text-foreground/50">Aucune sauvegarde enregistrée.</p>
+        <p className="text-sm text-foreground/50">Aucun historique de sauvegardes gérées par BizFactory. Cela ne confirme pas l'état des sauvegardes du fournisseur.</p>
       </GlassCard>
     </m.div>
   );

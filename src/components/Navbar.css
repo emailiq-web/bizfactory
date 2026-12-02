@@ -8,6 +8,9 @@
   --bfn-paper: #ffffff;
   --bfn-ink: #121020;
   --bfn-muted: #6d687e;
+  /* Variante plus foncée : le lien « Connexion » est en 12 px gras, il lui
+     faut 4.5:1 sur le fond de barre (--bfn-muted seul plafonne à 4.3:1). */
+  --bfn-muted-strong: #5b5669;
   --bfn-violet: #8f27e8;
   --bfn-line: #eae7f1;
   --bfn-soft: #f5effc;
@@ -18,6 +21,7 @@
   --bfn-paper: #1c172b;
   --bfn-ink: #f9f6ff;
   --bfn-muted: #b2a9c5;
+  --bfn-muted-strong: #c9c2d8;
   --bfn-violet: #b46cf5;
   --bfn-line: #342b43;
   --bfn-soft: #2d1c42;
@@ -132,7 +136,7 @@
 .bf-login {
   font-size: 12px;
   font-weight: 700;
-  color: var(--bfn-muted);
+  color: var(--bfn-muted-strong);
   text-decoration: none;
   white-space: nowrap;
   transition: color .2s;

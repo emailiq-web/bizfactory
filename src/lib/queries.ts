@@ -473,6 +473,8 @@ export function useResselStats() {
       supabase.from("ressel_alerts").select("read"),
       supabase.from("ressel_platform_connections").select("id"),
     ]);
+    const error = productsRes.error || alertsRes.error || connectionsRes.error;
+    if (error) throw error;
     const products = productsRes.data || [];
     const alerts = alertsRes.data || [];
     const connections = connectionsRes.data || [];
@@ -561,15 +563,33 @@ export function useResselOrdersToShip() {
 }
 
 // ── Orders ──
-export function useResselOrders() { return useResselQuery(qKey("ressel", "orders"), async () => { const { data } = await supabase.from("ressel_orders").select("*"); return data || []; }, 15_000); }
+export function useResselOrders() {
+  return useResselQuery(qKey("ressel", "orders"), async () => {
+    const { data, error } = await supabase.from("ressel_orders").select("*").retry(false);
+    if (error) throw error;
+    return data ?? [];
+  });
+}
 export function useResselOrder(id: string) { return useResselQuery(qKey("ressel", "orders", id), async () => { const { data } = await supabase.from("ressel_orders").select("*").eq("id", id).maybeSingle(); return data || null; }, 30_000); }
 export function useCreateResselOrder() { return useResselMutation(async (data: any) => { const { data: inserted, error } = await supabase.from("ressel_orders").insert(data).select().single(); if (error) throw error; return inserted; }, [qKey("ressel", "orders")]); }
 export function useUpdateResselOrder() { return useResselMutation(async ({ id, data }: { id: string; data: any }) => { const { data: updated, error } = await supabase.from("ressel_orders").update(data).eq("id", id).select().single(); if (error) throw error; return updated; }, [qKey("ressel", "orders")]); }
 export function useDeleteResselOrder() { return useResselMutation(async (id: string) => { const { error } = await supabase.from("ressel_orders").delete().eq("id", id); if (error) throw error; }, [qKey("ressel", "orders")]); }
 
 // ── Products ──
-export function useResselProducts() { return useResselQuery(qKey("ressel", "products"), async () => { const { data } = await supabase.from("ressel_products").select("*"); return data || []; }, 15_000); }
-export function useResselProduct(id: string) { return useResselQuery(qKey("ressel", "products", id), async () => { const { data } = await supabase.from("ressel_products").select("*").eq("id", id).maybeSingle(); return data || null; }, 30_000); }
+export function useResselProducts() {
+  return useResselQuery(qKey("ressel", "products"), async () => {
+    const { data, error } = await supabase.from("ressel_products").select("*").retry(false);
+    if (error) throw error;
+    return data ?? [];
+  });
+}
+export function useResselProduct(id: string) {
+  return useResselQuery(qKey("ressel", "products", id), async () => {
+    const { data, error } = await supabase.from("ressel_products").select("*").eq("id", id).maybeSingle().retry(false);
+    if (error) throw error;
+    return data ?? null;
+  }, 30_000);
+}
 export function useCreateResselProduct() { return useResselMutation(async (data: any) => { const { data: inserted, error } = await supabase.from("ressel_products").insert(data).select().single(); if (error) throw error; return inserted; }, [qKey("ressel", "products")]); }
 export function useUpdateResselProduct() { return useResselMutation(async ({ id, data }: { id: string; data: any }) => { const { data: updated, error } = await supabase.from("ressel_products").update(data).eq("id", id).select().single(); if (error) throw error; return updated; }, [qKey("ressel", "products")]); }
 export function useDeleteResselProduct() { return useResselMutation(async (id: string) => { const { error } = await supabase.from("ressel_products").delete().eq("id", id); if (error) throw error; }, [qKey("ressel", "products")]); }
@@ -599,7 +619,13 @@ export function useDismissResselAlert() { return useResselMutation(async (id: st
 export function useResselNotificationRules() { return useResselQuery(qKey("ressel", "notification-rules"), async () => { const { data } = await supabase.from("ressel_notification_rules").select("*"); return data || []; }, 15_000); }
 
 // ── Platform Connections ──
-export function useResselPlatformConnections() { return useResselQuery(qKey("ressel", "connections"), async () => { const { data } = await supabase.from("ressel_platform_connections").select("*"); return data || []; }, 15_000); }
+export function useResselPlatformConnections() {
+  return useResselQuery(qKey("ressel", "connections"), async () => {
+    const { data, error } = await supabase.from("ressel_platform_connections").select("*");
+    if (error) throw error;
+    return data ?? [];
+  });
+}
 
 // ── Revenue ──
 /** Revenus et bénéfices réels, regroupés par mois à partir des ventes. */
@@ -680,7 +706,20 @@ export function useResselSubscriptionPlans() { return useResselQuery(qKey("resse
 export function useScrapedProducts(options?: { authenticity?: string; brand?: string; category?: string; minPrice?: number; maxPrice?: number; search?: string; limit?: number }) {
   return useQuery({
     queryKey: qKey("scraped", JSON.stringify(options)),
-    queryFn: async () => { const { data } = await supabase.from("scraped_products").select("*"); return data || []; },
+    queryFn: async () => {
+      const limit = Math.max(1, Math.min(options?.limit ?? 200, 1_000));
+      let query = supabase.from("scraped_products")
+        .select("id, brand, model, category, price, currency, best_offer, source_channel, source_message_id, source_url, scraped_at, condition, description, raw_text, images, tags, authenticity, size, location")
+        .order("scraped_at", { ascending: false }).limit(limit);
+      if (options?.authenticity) query = query.eq("authenticity", options.authenticity);
+      if (options?.brand) query = query.ilike("brand", `%${options.brand}%`);
+      if (options?.category) query = query.ilike("category", `%${options.category}%`);
+      if (options?.minPrice != null) query = query.gte("price", options.minPrice);
+      if (options?.maxPrice != null) query = query.lte("price", options.maxPrice);
+      const { data, error } = await query;
+      if (error) throw error;
+      return data || [];
+    },
     staleTime: 30_000,
     refetchInterval: 15_000,
   });
@@ -788,8 +827,9 @@ export function useResselVatRates() { return useResselQuery(qKey("ressel", "vat-
 export function useUpsertResselVatRate() { return useResselMutation(async (data: any) => { const { data: inserted, error } = await supabase.from("ressel_vat_rates").upsert(data).select().single(); if (error) throw error; return inserted; }, [qKey("ressel", "vat-rates")]); }
 
 // ── Bank Transactions ──
-export function useResselBankTransactions() { return useResselQuery(qKey("ressel", "bank-transactions"), async () => { const { data } = await supabase.from("ressel_bank_transactions").select("*"); return data || []; }, 30_000); }
+export function useResselBankTransactions() { return useResselQuery(qKey("ressel", "bank-transactions"), async () => { const { data, error } = await supabase.from("ressel_bank_transactions").select("*").order("created_at", { ascending: false }); if (error) throw error; return data || []; }, 30_000); }
 export function useCreateResselBankTransaction() { return useResselMutation(async (data: any) => { const { data: inserted, error } = await supabase.from("ressel_bank_transactions").insert(data).select().single(); if (error) throw error; return inserted; }, [qKey("ressel", "bank-transactions")]); }
+export function useCreateResselBankTransactions() { return useResselMutation(async (rows: Record<string, unknown>[]) => { const { data, error } = await supabase.from("ressel_bank_transactions").insert(rows).select(); if (error) throw error; return data || []; }, [qKey("ressel", "bank-transactions")]); }
 export function useUpdateResselBankTransaction() { return useResselMutation(async ({ id, data }: { id: string; data: any }) => { const { data: updated, error } = await supabase.from("ressel_bank_transactions").update(data).eq("id", id).select().single(); if (error) throw error; return updated; }, [qKey("ressel", "bank-transactions")]); }
 
 // ── Ecommerce Connectors ──

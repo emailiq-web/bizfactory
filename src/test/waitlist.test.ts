@@ -1,86 +1,94 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { invokeEdge } from "../lib/edge";
+import { subscribeToWaitlist } from "../lib/waitlist";
 
-const rpcMock = vi.hoisted(() => vi.fn());
-const invokeEdgeMock = vi.hoisted(() => vi.fn());
+vi.mock("../lib/supabase", () => ({ supabase: {} }));
+vi.mock("../lib/edge", () => ({ invokeEdge: vi.fn() }));
 
-vi.mock("../lib/supabase", () => ({
-  supabase: { rpc: rpcMock },
-}));
-
-vi.mock("../lib/edge", () => ({
-  invokeEdge: invokeEdgeMock,
-}));
-
-import { joinWaitlist, sendWaitlistWelcome, subscribeToWaitlist } from "../lib/waitlist";
-
-describe("liste d'attente — persistance serveur", () => {
+describe("inscription et confirmation de la liste d'attente", () => {
   beforeEach(() => {
-    rpcMock.mockReset();
-    invokeEdgeMock.mockReset();
+    vi.mocked(invokeEdge).mockReset();
   });
 
-  it("enregistre l'e-mail via la RPC et transmet la valeur normalisée", async () => {
-    rpcMock.mockResolvedValue({ data: true, error: null });
-    await expect(joinWaitlist("  Client@Exemple.fr ")).resolves.toBeUndefined();
-    expect(rpcMock).toHaveBeenCalledWith("join_waitlist", { p_email: "  Client@Exemple.fr " });
-  });
-
-  it("accepte un doublon (la RPC retourne true)", async () => {
-    rpcMock.mockResolvedValue({ data: true, error: null });
-    await expect(joinWaitlist("client@exemple.fr")).resolves.toBeUndefined();
-  });
-
-  it("propage l'erreur serveur pour que l'UI n'affiche pas de confirmation", async () => {
-    rpcMock.mockResolvedValue({ data: null, error: { message: "email invalide" } });
-    await expect(joinWaitlist("pas-un-email")).rejects.toThrow("email invalide");
-  });
-
-  it("rejette une réponse inattendue", async () => {
-    rpcMock.mockResolvedValue({ data: false, error: null });
-    await expect(joinWaitlist("client@exemple.fr")).rejects.toThrow("Enregistrement impossible");
-  });
-});
-
-describe("liste d'attente — e-mail de confirmation", () => {
-  beforeEach(() => {
-    rpcMock.mockReset();
-    invokeEdgeMock.mockReset();
-  });
-
-  it("envoie uniquement l'adresse normalisée à l'Edge Function dédiée", async () => {
-    invokeEdgeMock.mockResolvedValue({ success: true });
-    await expect(sendWaitlistWelcome("  Client@Exemple.fr ")).resolves.toBeUndefined();
-    expect(invokeEdgeMock).toHaveBeenCalledWith("waitlist-welcome", {
-      email: "client@exemple.fr",
+  it("demande l'inscription et l'envoi dans un seul appel", async () => {
+    vi.mocked(invokeEdge).mockResolvedValue({ registered: true, confirmationAccepted: true });
+    await expect(subscribeToWaitlist("  Client@Exemple.fr ")).resolves.toEqual({
+      confirmationAccepted: true,
+    });
+    expect(invokeEdge).toHaveBeenCalledExactlyOnceWith("waitlist-welcome", {
+      email: "Client@Exemple.fr",
+      action: "subscribe",
     });
   });
 
-  it("refuse une adresse invalide avant tout appel réseau", async () => {
-    await expect(sendWaitlistWelcome("pas-un-email")).rejects.toThrow("email_invalide");
-    expect(invokeEdgeMock).not.toHaveBeenCalled();
-  });
-
-  it("enregistre puis demande la confirmation", async () => {
-    rpcMock.mockResolvedValue({ data: true, error: null });
-    invokeEdgeMock.mockResolvedValue({ success: true });
-    await expect(subscribeToWaitlist("client@exemple.fr")).resolves.toBeUndefined();
-    expect(rpcMock).toHaveBeenCalledWith("join_waitlist", { p_email: "client@exemple.fr" });
-    expect(invokeEdgeMock).toHaveBeenCalledWith("waitlist-welcome", {
-      email: "client@exemple.fr",
+  it("préserve l'inscription quand le serveur ne peut pas confirmer l'envoi", async () => {
+    vi.mocked(invokeEdge).mockResolvedValue({ registered: true, confirmationAccepted: false });
+    await expect(subscribeToWaitlist("client@exemple.fr")).resolves.toEqual({
+      confirmationAccepted: false,
     });
   });
 
-  it("signale un échec d'envoi sans prétendre que la confirmation a été reçue", async () => {
-    rpcMock.mockResolvedValue({ data: true, error: null });
-    invokeEdgeMock.mockRejectedValue(new Error("email_unavailable"));
-    await expect(subscribeToWaitlist("client@exemple.fr")).rejects.toThrow(
-      "EMAIL_CONFIRMATION_FAILED",
-    );
+  it("ne demande une confirmation newsletter qu'après un choix explicite", async () => {
+    vi.mocked(invokeEdge)
+      .mockResolvedValueOnce({ registered: true, confirmationAccepted: true })
+      .mockResolvedValueOnce({ confirmationAccepted: true });
+    await expect(subscribeToWaitlist("client@exemple.fr", true)).resolves.toEqual({
+      confirmationAccepted: true, newsletterConfirmationAccepted: true,
+    });
+    expect(invokeEdge).toHaveBeenNthCalledWith(2, "newsletter-optin", {
+      email: "client@exemple.fr", action: "subscribe",
+    });
   });
 
-  it("ne tente aucun envoi si l'inscription a échoué", async () => {
-    rpcMock.mockResolvedValue({ data: null, error: { message: "invalid_email" } });
-    await expect(subscribeToWaitlist("pas-un-email")).rejects.toThrow("invalid_email");
-    expect(invokeEdgeMock).not.toHaveBeenCalled();
+  it("garde la waitlist inscrite si l'envoi newsletter échoue", async () => {
+    vi.mocked(invokeEdge)
+      .mockResolvedValueOnce({ registered: true, confirmationAccepted: true })
+      .mockRejectedValueOnce(
+        Object.assign(new Error("Envoi indisponible"), { code: "email_unavailable" }),
+      );
+    await expect(subscribeToWaitlist("client@exemple.fr", true)).resolves.toEqual({
+      confirmationAccepted: true,
+      newsletterConfirmationAccepted: false,
+      newsletterError: {
+        code: "email_unavailable",
+        message: "L'e-mail de confirmation de la newsletter n'a pas pu être envoyé. Vous pouvez réessayer.",
+      },
+    });
+  });
+
+  it("explique un quota newsletter atteint sans perdre l'inscription", async () => {
+    vi.mocked(invokeEdge)
+      .mockResolvedValueOnce({ registered: true, confirmationAccepted: true })
+      .mockRejectedValueOnce(Object.assign(new Error("rate_limited"), { code: "rate_limited" }));
+    const result = await subscribeToWaitlist("client@exemple.fr", true);
+    expect(result.confirmationAccepted).toBe(true);
+    expect(result.newsletterConfirmationAccepted).toBe(false);
+    expect(result.newsletterError?.code).toBe("rate_limited");
+    expect(result.newsletterError?.message).toContain("Trop de tentatives");
+  });
+
+  it("utilise un message de repli quand l'erreur ne porte pas de code", async () => {
+    vi.mocked(invokeEdge)
+      .mockResolvedValueOnce({ registered: true, confirmationAccepted: true })
+      .mockRejectedValueOnce(new Error("réseau"));
+    const result = await subscribeToWaitlist("client@exemple.fr", true);
+    expect(result.newsletterError).toEqual({
+      code: "edge_error",
+      message: "L'e-mail de confirmation de la newsletter n'a pas pu être envoyé. Vous pouvez réessayer.",
+    });
+  });
+
+  it.each([
+    { success: true },
+    { success: true, mock: true },
+    { registered: false, confirmationAccepted: true },
+  ])("exige une confirmation explicite de l'inscription", async (result) => {
+    vi.mocked(invokeEdge).mockResolvedValue(result);
+    await expect(subscribeToWaitlist("client@exemple.fr")).rejects.toThrow("Enregistrement impossible");
+  });
+
+  it("remonte un refus serveur", async () => {
+    vi.mocked(invokeEdge).mockRejectedValue(new Error("rate_limited"));
+    await expect(subscribeToWaitlist("client@exemple.fr")).rejects.toThrow("rate_limited");
   });
 });

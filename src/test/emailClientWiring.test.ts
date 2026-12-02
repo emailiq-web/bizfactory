@@ -38,7 +38,9 @@ describe("câblage client des e-mails transactionnels", () => {
     expect(auth).toContain('requestTransactionalEmail("email_confirmed")');
     expect(auth).toContain("confirmedUsersRef");
     expect(auth).toContain("email_confirmed_at");
-    expect(auth).toContain("if (confirmed && !confirmedUsersRef.current.has(session.user.id))");
+    expect(auth).toContain("if (confirmed && !confirmedUsersRef.current.has(userId))");
+    expect(auth).toContain('event !== "INITIAL_SESSION"');
+    expect(auth).toContain("consumePendingConfirmation(userId)");
     // La session restaurée amorce la mémoire sans déclencher d'e-mail.
     expect(auth).toContain("if (session.user.email_confirmed_at) {\n            confirmedUsersRef.current.add(session.user.id);\n          }");
   });

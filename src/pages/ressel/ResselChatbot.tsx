@@ -1,83 +1,89 @@
-import { useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { m } from "framer-motion";
-import { Bot, Clock } from "lucide-react";
+import { AlertCircle, Bot, Loader2, Send, Sparkles } from "lucide-react";
 import { Button } from "../../components/ui/button";
-import { Badge } from "../../components/ui/badge";
 import { cn } from "../../lib/utils";
+import { invokeEdge } from "../../lib/edge";
 
-const faqs = [
-  { q: "Quel est votre délai de livraison ?", a: "Nos délais de livraison sont de 2 à 5 jours ouvrés selon votre destination." },
-  { q: "Comment suivre ma commande ?", a: "Vous recevrez un email avec un lien de suivi dès l'expédition de votre colis." },
-  { q: "Puis-je retourner un produit ?", a: "Oui, vous disposez de 14 jours pour retourner un produit non ouvert dans son emballage d'origine." },
-  // Cohérent avec ResselPayments : aucun moyen non intégré n'est annoncé.
-  { q: "Quels moyens de paiement acceptez-vous ?", a: "Les paiements sont traités par Stripe. Pour l'instant, seul le paiement par carte bancaire est disponible ; PayPal et la crypto-monnaie ne sont pas intégrés." },
+type Message = { role: "user" | "assistant"; content: string };
+const QUICK_PROMPTS = [
+  "Comment calculer ma marge nette ?",
+  "Aide-moi à rédiger une fiche produit.",
+  "Comment organiser mon stock ?",
 ];
 
 export default function ResselChatbot() {
-  const [messages, setMessages] = useState<{ role: "user" | "bot"; text: string }[]>([
-    { role: "bot", text: "Bonjour ! Je suis votre assistant virtuel. Comment puis-je vous aider aujourd'hui ?" }
+  const [messages, setMessages] = useState<Message[]>([
+    { role: "assistant", content: "Bonjour ! Je peux t’aider à organiser ton activité de revente. Je ne vois pas automatiquement tes stocks ou tes commandes : donne-moi les détails utiles dans ta question. PayPal et la crypto-monnaie ne sont pas intégrés." },
   ]);
   const [input, setInput] = useState("");
   const [typing, setTyping] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const messageListRef = useRef<HTMLDivElement>(null);
 
-  const handleSend = async () => {
-    if (!input.trim()) return;
-    const userMsg = { role: "user" as const, text: input };
-    setMessages([...messages, userMsg]);
+  useEffect(() => {
+    messageListRef.current?.scrollTo({ top: messageListRef.current.scrollHeight, behavior: "smooth" });
+  }, [messages, typing]);
+
+  const handleSend = async (text = input) => {
+    const content = text.trim().slice(0, 2_000);
+    if (!content || typing) return;
+    const userMessage: Message = { role: "user", content };
+    const conversation = [...messages, userMessage].slice(-12);
+    setMessages((current) => [...current, userMessage]);
     setInput("");
     setTyping(true);
+    setError(null);
     try {
-      await new Promise((r) => setTimeout(r, 1200));
-      const faq = faqs.find((f) => input.toLowerCase().includes(f.q.split(" ").slice(0, 3).join(" "))) || faqs[0];
-      setMessages([...messages, userMsg, { role: "bot", text: faq.a }]);
+      const result = await invokeEdge<{ text: string }>("ressel-chat-assistant", {
+        messages: conversation.map(({ role, content: messageContent }) => ({ role, content: messageContent })),
+      });
+      setMessages((current) => [...current, { role: "assistant", content: result.text }]);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "La réponse n’a pas abouti. Réessaie dans un instant.");
     } finally {
       setTyping(false);
     }
   };
 
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    void handleSend();
+  };
+
   return (
-    <m.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex flex-col h-[600px]">
+    <m.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex flex-col h-[600px] rounded-2xl border border-foreground/10 overflow-hidden">
       <div className="flex items-center justify-between p-4 border-b border-foreground/10 bg-foreground/5">
         <div className="flex items-center gap-2">
           <Bot className="w-5 h-5 text-emerald-400" />
-          <span className="font-medium text-foreground">Assistant Ressel</span>
+          <div><span className="font-medium text-foreground">Assistant Ressel</span><p className="text-[10px] text-foreground/45">Aide IA pour les revendeurs · Réponses de démonstration</p></div>
         </div>
-        <Badge className="h-6 w-6 p-0 text-[10px] bg-emerald-500 text-foreground"><Clock className="w-3 h-3" /></Badge>
+        <Sparkles className="w-4 h-4 text-emerald-400" aria-label="Assistant IA" />
       </div>
 
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
-        {messages.map((m, i) => (
-          <div key={i} className={cn("flex gap-3 max-w-[80%] rounded-lg p-3", m.role === "user" ? "ml-auto text-right" : "mr-auto")}>
-            <div className={cn("rounded-lg p-2 text-sm whitespace-pre-wrap break-words", m.role === "user" ? "bg-emerald-500/20 text-emerald-300" : "bg-foreground/5 border border-foreground/10 text-foreground")}>
-              {m.text}
-            </div>
+      <div ref={messageListRef} aria-live="polite" className="flex-1 overflow-y-auto p-4 space-y-4">
+        {messages.map((message, index) => (
+          <div key={`${index}-${message.role}`} className={cn("flex max-w-[85%] rounded-lg p-3", message.role === "user" ? "ml-auto bg-emerald-500/15" : "mr-auto bg-foreground/5 border border-foreground/10")}>
+            <p className={cn("text-sm whitespace-pre-wrap break-words", message.role === "user" ? "text-emerald-200" : "text-foreground")}>{message.content}</p>
           </div>
         ))}
-        {typing && (
-          <div className="ml-auto flex gap-1 max-w-[40%]">
-            {[1,2,3].map((i) => (
-              <div key={i} className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" style={{ animationDelay: `${i * 0.1}s` }} />
-            ))}
-          </div>
-        )}
+        {typing && <div className="mr-auto flex items-center gap-2 rounded-lg bg-foreground/5 p-3 text-xs text-foreground/50"><Loader2 className="w-3.5 h-3.5 animate-spin" />L’assistant prépare une réponse…</div>}
+        {error && <div role="alert" className="mr-auto flex items-start gap-2 rounded-lg border border-amber-500/20 bg-amber-500/10 p-3 text-xs text-amber-200"><AlertCircle className="w-4 h-4 shrink-0" />{error}</div>}
       </div>
 
-      <div className="p-4 border-t border-foreground/10 bg-foreground/5">
+      {messages.length === 1 && (
+        <div className="px-4 pb-3 flex flex-wrap gap-2">
+          {QUICK_PROMPTS.map((prompt) => <button type="button" key={prompt} onClick={() => void handleSend(prompt)} disabled={typing} className="text-[11px] px-2.5 py-1.5 rounded-full border border-foreground/10 text-foreground/60 hover:text-emerald-300 hover:border-emerald-500/30 disabled:opacity-50">{prompt}</button>)}
+        </div>
+      )}
+
+      <form onSubmit={submit} className="p-4 border-t border-foreground/10 bg-foreground/5">
         <div className="flex gap-2">
-          <input value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && handleSend()} placeholder="Tapez votre message..." className="flex-1 h-10 rounded-lg bg-foreground/10 border border-foreground/20 px-3 text-sm text-foreground focus:border-emerald-500/50 outline-none" />
-          <Button onClick={handleSend} disabled={!input.trim() || typing} className="px-4">{typing ? "..." : "Envoyer"}</Button>
+          <input value={input} onChange={(event) => setInput(event.target.value)} maxLength={2_000} disabled={typing} aria-label="Votre message" placeholder="Pose ta question…" className="flex-1 h-10 rounded-lg bg-foreground/10 border border-foreground/20 px-3 text-sm text-foreground focus:border-emerald-500/50 outline-none disabled:opacity-60" />
+          <Button type="submit" disabled={!input.trim() || typing} className="px-4" aria-label="Envoyer le message"><Send className="w-4 h-4" /></Button>
         </div>
-        <div className="mt-2 flex gap-2">
-          {faqs.slice(0, 4).map((f) => (
-            <button key={f.q} onClick={() => { setInput(f.q); handleSend(); }} className="text-[10px] px-2 py-1 rounded bg-foreground/10 text-foreground/50 hover:text-emerald-400 transition-colors">
-              {f.q}
-            </button>
-          ))}
-        </div>
-        <p className="mt-2 text-[10px] text-foreground/40">
-          Réponses de démonstration : renseigne les informations réelles de ta boutique avant de publier ce chatbot.
-        </p>
-      </div>
+        <p className="mt-2 text-[10px] text-foreground/40">L’assistant n’accède pas à tes données de boutique et ne réalise aucune action à ta place.</p>
+      </form>
     </m.div>
   );
 }

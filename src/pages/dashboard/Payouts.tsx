@@ -1,8 +1,7 @@
 import { useState, useMemo } from "react";
-import { Wallet, Copy, Check, Download } from "lucide-react";
+import { Wallet, Copy, Check } from "lucide-react";
 import { GlassCard } from "../../components/GlassCard";
 
-import { Button } from "../../components/ui/button";
 import { Badge } from "../../components/ui/badge";
 
 import { formatPrice } from "../../lib/utils";
@@ -12,7 +11,7 @@ import { selectPaidOrders, sumPaidOrders } from "../../lib/paidSales";
 
 export default function Payouts() {
   const { t } = useTranslation();
-  const { data: orders = [] } = useOrders();
+  const { data: orders = [], isPending, isError, refetch } = useOrders();
   // Solde = somme des commandes réellement encaissées, hors simulations et hors
   // remboursements. Aucun virement n'est déclenché depuis cet écran.
   const paidOrders = useMemo(() => selectPaidOrders(orders), [orders]);
@@ -55,6 +54,9 @@ export default function Payouts() {
         </div>
       </div>
 
+      {isError ? (
+        <p role="alert">Impossible de charger les encaissements. <button type="button" className="underline" onClick={() => void refetch()}>Réessayer</button></p>
+      ) : isPending ? <p role="status">Chargement des encaissements…</p> : <>
       {/* Balance card */}
       <GlassCard className="p-6 mb-8 glow-primary border-emerald-500/20">
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -73,11 +75,6 @@ export default function Payouts() {
             </div>
             <p className="text-xs text-foreground/50 mt-1">Ce montant n'est pas un solde bancaire : les virements sont gérés par votre prestataire de paiement.</p>
           </div>
-          <div className="flex gap-2">
-            <Button variant="outline" className="gap-2" disabled>
-              <Download className="w-4 h-4" /> {t("payouts.statement")} (bientôt disponible)
-            </Button>
-          </div>
         </div>
       </GlassCard>
 
@@ -85,7 +82,7 @@ export default function Payouts() {
       <GlassCard className="p-6 mb-8">
         <h2 className="font-grotesk text-lg font-semibold mb-4">{t("payouts.withdraw_methods")}</h2>
         <p className="text-sm text-foreground/60">
-          Les retraits ne sont pas encore disponibles : aucun virement n'est déclenché depuis BizFactory. Vos fonds sont gérés directement par votre compte de paiement (Stripe). Les moyens ci-dessous sont désactivés en attendant cette intégration.
+          Les virements se consultent dans le tableau de bord de votre prestataire de paiement.
         </p>
       </GlassCard>
 
@@ -113,6 +110,7 @@ export default function Payouts() {
         </div>
       </GlassCard>
 
+      </>}
     </div>
   );
 }

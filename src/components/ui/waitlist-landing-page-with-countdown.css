@@ -202,6 +202,7 @@
 /* ---------- Formulaire ---------- */
 .bf-wl__form {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 .bf-wl .bf-wl__input {

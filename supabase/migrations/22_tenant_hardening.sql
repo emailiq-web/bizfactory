@@ -7,7 +7,10 @@
 -- réapplication de 00_schema_complete.sql / 01_app_compat.sql qui
 -- réintroduisent des grants et policies permissifs. Idempotent.
 --
--- NOTE : ce fichier doit rester le dernier de 00_SETUP_ALL.sql.
+-- NOTE : après toute réapplication de 00_schema_complete.sql ou
+-- 01_app_compat.sql, réappliquer 20 → 21 → 22 puis, si la base ne les
+-- contient pas encore, 23 à 28. 00_SETUP_ALL.sql concatène tout dans
+-- cet ordre.
 -- =============================================================
 
 -- =============================================================

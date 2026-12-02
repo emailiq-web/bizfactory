@@ -7,9 +7,6 @@
 #   $env:RESEND_API_KEY        = "re_..."
 #   $env:STRIPE_SECRET_KEY     = "sk_..."
 #   $env:STRIPE_WEBHOOK_SECRET = "whsec_..."
-#   $env:STRIPE_STARTER_PRICE_ID    = "price_..."
-#   $env:STRIPE_PRO_PRICE_ID        = "price_..."
-#   $env:STRIPE_ENTERPRISE_PRICE_ID = "price_..."
 #   $env:OPENAI_API_KEY        = "sk-..."
 #   $env:PUBLIC_APP_URL        = "http://localhost:5173"   # origine réelle, sans slash final
 #   .\supabase\setup\deploy-functions.ps1
@@ -47,17 +44,24 @@ $functions = @(
   "bizia-generate-store",
   "bizia-generate-image",
   "ressel-ai-description",
+  "ressel-estimate-product",
+  "ressel-chat-assistant",
   "ressel-vinted-sync",
   # Confirmation d'inscription waitlist : anonyme, mais IP hashée + limite de
   # débit + contrôle que l'adresse existe dans waitlist_entries.
   "waitlist-welcome",
+  "waitlist-confirm",
+  "newsletter-optin",
+  "newsletter-campaign",
   "place-order",
   "storefront",
   "conversion-suggest",
   "builder-sandbox",
   "builder-deploy",
+  "builder-generate-catalog",
   "admin-totp",
   "admin-verify",
+  "admin-integrations-status",
   "send-email",
   "aliexpress-fetch"
 )
@@ -89,18 +93,6 @@ $stripeKey = [Environment]::GetEnvironmentVariable("STRIPE_SECRET_KEY")
 $webhookSecret = [Environment]::GetEnvironmentVariable("STRIPE_WEBHOOK_SECRET")
 if ($stripeKey -and $webhookSecret) {
   supabase secrets set "STRIPE_SECRET_KEY=$stripeKey" "STRIPE_WEBHOOK_SECRET=$webhookSecret"
-}
-
-$priceIds = @(
-  "STRIPE_STARTER_PRICE_ID",
-  "STRIPE_PRO_PRICE_ID",
-  "STRIPE_ENTERPRISE_PRICE_ID"
-) | ForEach-Object { [Environment]::GetEnvironmentVariable($_) }
-
-if (($priceIds | Where-Object { $_ }).Count -eq 3) {
-  supabase secrets set "STRIPE_STARTER_PRICE_ID=$($priceIds[0])" `
-    "STRIPE_PRO_PRICE_ID=$($priceIds[1])" `
-    "STRIPE_ENTERPRISE_PRICE_ID=$($priceIds[2])"
 }
 
 $openai = [Environment]::GetEnvironmentVariable("OPENAI_API_KEY")

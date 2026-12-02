@@ -15,6 +15,7 @@ import { ArrowRight, Check, CreditCard, Loader2, ShieldCheck, Sparkles } from "l
 import { Button } from "./button";
 import { Input } from "./input";
 import { cn } from "../../lib/utils";
+import { EdgeError } from "../../lib/edge";
 import "./waitlist-landing-page-with-countdown.css";
 
 export interface WaitlistExperienceProps {
@@ -25,7 +26,11 @@ export interface WaitlistExperienceProps {
   betaLabel?: string;
   onAdminBeta?: () => void;
   onEarlyAccess?: () => void;
-  onSubscribe?: (email: string) => void | Promise<void>;
+  onSubscribe: (email: string, newsletterOptIn?: boolean) => Promise<{
+    confirmationAccepted: boolean;
+    newsletterConfirmationAccepted?: boolean;
+    newsletterError?: { code: string; message: string };
+  }>;
   className?: string;
 }
 
@@ -237,7 +242,12 @@ export function WaitlistExperience({
   className,
 }: WaitlistExperienceProps): ReactElement {
   const [email, setEmail] = useState("");
-  const [submitted, setSubmitted] = useState(false);
+  const [newsletterOptIn, setNewsletterOptIn] = useState(false);
+  const [registration, setRegistration] = useState<{
+    confirmationAccepted: boolean;
+    newsletterConfirmationAccepted?: boolean;
+    newsletterError?: { code: string; message: string };
+  } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
@@ -258,17 +268,28 @@ export function WaitlistExperience({
     seconds: Math.floor((remaining % 60_000) / 1000),
   };
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const submitRegistration = async () => {
     const value = email.trim();
     if (!value || submitting) return;
     setSubmitting(true);
     setError("");
     try {
-      await onSubscribe?.(value);
-      setSubmitted(true);
-    } catch {
-      setError("L'enregistrement a échoué. Réessayez.");
+      setRegistration(await onSubscribe(value, newsletterOptIn));
+    } catch (err) {
+      const code = err instanceof EdgeError ? err.code : "";
+      // Le bouton « Réessayer » d'une inscription déjà enregistrée ne doit
+      // jamais échouer en silence : chaque cas produit un message visible.
+      if (code === "rate_limited") {
+        setError("Trop de tentatives. Réessayez dans une minute.");
+      } else if (code === "invalid_email" || code === "invalid_request") {
+        setError("Vérifiez votre adresse e-mail.");
+      } else if (code === "email_unavailable") {
+        setError("L’envoi du message a échoué. Réessayez dans quelques instants.");
+      } else if (code === "registration_unavailable" || code === "database_error" || code === "server_config" || code === "rate_unavailable") {
+        setError("Le service est momentanément indisponible. Réessayez dans un instant.");
+      } else {
+        setError("Impossible de confirmer votre inscription. Réessayez.");
+      }
     } finally {
       setSubmitting(false);
     }
@@ -304,7 +325,7 @@ export function WaitlistExperience({
           <div className="bf-wl__glow" aria-hidden="true" />
 
           <div className="bf-wl__content">
-            {!submitted ? (
+            {!registration ? (
               <>
                 <div className="bf-wl__badge">
                   <span className="bf-wl__badge-dot" aria-hidden="true" />
@@ -317,7 +338,10 @@ export function WaitlistExperience({
                 <p className="bf-wl__description">{description}</p>
                 <p className="bf-wl__store-line">Une boutique prête à vendre en 5 minutes.</p>
 
-                <form onSubmit={handleSubmit} className="bf-wl__form">
+                <form onSubmit={(event: FormEvent<HTMLFormElement>) => {
+                  event.preventDefault();
+                  void submitRegistration();
+                }} className="bf-wl__form">
                   <label className="sr-only" htmlFor="bf-wl-email">
                     Votre adresse e-mail
                   </label>
@@ -341,6 +365,10 @@ export function WaitlistExperience({
                       </>
                     )}
                   </Button>
+                  <label className="flex items-start gap-2 text-xs text-white/70 basis-full">
+                    <input type="checkbox" checked={newsletterOptIn} onChange={(event) => setNewsletterOptIn(event.target.checked)} className="mt-0.5" />
+                    Je souhaite aussi recevoir la newsletter BizFactory. Un e-mail distinct me permettra de confirmer ce choix. Désabonnement possible à tout moment.
+                  </label>
                 </form>
 
                 {error && (
@@ -360,12 +388,31 @@ export function WaitlistExperience({
                 </div>
               </>
             ) : (
-              <div className="bf-wl__success" role="status">
+              <div className="bf-wl__success">
                 <div className="bf-wl__success-icon">
                   <Check className="h-6 w-6" aria-hidden="true" />
                 </div>
-                <h2 id="bf-wl-title">E-mail enregistré.</h2>
-                <p>Nous vous préviendrons à l'ouverture.</p>
+                <h2 id="bf-wl-title">Demande enregistrée.</h2>
+                <div role="status">
+                  <p>{registration.confirmationAccepted
+                    ? "Si votre adresse n’est pas encore confirmée, cliquez sur le lien reçu par e-mail avant d’être prévenu à l’ouverture. Vérifiez aussi vos courriers indésirables."
+                    : "Votre adresse est enregistrée, mais le lien de confirmation n’a pas pu être envoyé."}</p>
+                  {newsletterOptIn && <p>{registration.newsletterConfirmationAccepted
+                    ? "Pour la newsletter, confirmez aussi le lien reçu dans un e-mail séparé."
+                    : registration.newsletterError?.message ??
+                      "L’e-mail de confirmation de la newsletter n’a pas pu être envoyé. Vous pouvez réessayer."}</p>}
+                </div>
+                {(!registration.confirmationAccepted || (newsletterOptIn && !registration.newsletterConfirmationAccepted)) && (
+                  <Button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => void submitRegistration()}
+                    className="bf-wl__submit mt-3"
+                  >
+                    {submitting ? "Envoi en cours…" : "Réessayer l’envoi"}
+                  </Button>
+                )}
+                {error && <p role="alert">{error}</p>}
               </div>
             )}
 

@@ -2,10 +2,9 @@ import { useParams, Link } from "react-router-dom";
 import { m } from "framer-motion";
 import { Navbar } from "../components/Navbar";
 import { Footer } from "../components/Footer";
-import { Badge } from "../components/ui/badge";
-import { Button } from "../components/ui/button";
 import { ReadingProgress } from "../components/ReadingProgress";
-import { ArrowLeft, Calendar, Clock } from "lucide-react";
+import { ArrowLeft, ArrowRight, Calendar, Clock, Sparkles } from "lucide-react";
+import "./Blog.css";
 
 const articles = [
   {
@@ -139,13 +138,17 @@ export default function BlogPost() {
 
   if (!article) {
     return (
-      <div className="min-h-screen bg-black">
+      <div className="bf-post">
         <Navbar />
-        <div className="flex flex-col items-center justify-center pt-40 pb-20 px-4">
-          <h1 className="font-grotesk text-3xl font-bold text-foreground mb-4">Article introuvable</h1>
-          <p className="text-foreground/50 mb-6">Cet article n'existe pas ou a été supprimé.</p>
-          <Link to="/blog"><Button>Retour au blog</Button></Link>
-        </div>
+        <main className="wrap" id="main-content">
+          <div className="empty">
+            <h1>Article introuvable</h1>
+            <p>Cet article n&apos;existe pas ou n&apos;est pas encore publié.</p>
+            <Link to="/blog" className="btn">
+              <ArrowLeft aria-hidden="true" /> Retour au blog
+            </Link>
+          </div>
+        </main>
         <Footer />
       </div>
     );
@@ -154,75 +157,64 @@ export default function BlogPost() {
   const related = articles.filter((a) => a.category === article.category && a.id !== article.id).slice(0, 3);
 
   return (
-    <div className="min-h-screen bg-black">
+    <div className="bf-post">
       <ReadingProgress />
       <Navbar />
-      <div className="relative pt-32 pb-20 px-4">
-        <div className="absolute inset-0 overflow-hidden pointer-events-none">
-          <div className="absolute top-20 left-20 w-72 h-72 bg-foreground/5 rounded-full blur-[128px] animate-pulse" />
-          <div className="absolute bottom-20 right-20 w-96 h-96 bg-foreground/[0.03] rounded-full blur-[128px] animate-pulse delay-700" />
-        </div>
+      <main className="wrap" id="main-content">
+        <Link to="/blog" className="back">
+          <ArrowLeft aria-hidden="true" /> Retour au blog
+        </Link>
 
-        <div className="relative z-10 max-w-3xl mx-auto">
-          <Link to="/blog" className="inline-flex items-center gap-2 text-sm text-foreground/60 hover:text-foreground mb-8 transition-colors">
-            <ArrowLeft className="w-4 h-4" /> Retour au blog
-          </Link>
-
-          <m.article initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
-            <div className="flex items-center gap-3 mb-4">
-              <Badge variant="outline" className="text-xs">{article.category}</Badge>
-              <div className="flex items-center gap-1 text-xs text-foreground/50">
-                <Clock className="w-3.5 h-3.5" /> {article.readTime}
-              </div>
+        <m.article initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }}>
+          <header className="head">
+            <span className="eyebrow">
+              <Sparkles aria-hidden="true" />
+              {article.category}
+            </span>
+            <h1>{article.title}</h1>
+            <div className="byline">
+              <span className="author">
+                <span className="avatar" aria-hidden="true">{article.author.charAt(0)}</span>
+                {article.author}
+              </span>
+              <span className="meta">
+                <Calendar aria-hidden="true" /> {article.date}
+              </span>
+              <span className="meta">
+                <Clock aria-hidden="true" /> {article.readTime} de lecture
+              </span>
             </div>
+          </header>
 
-            <h1 className="font-grotesk text-3xl md:text-4xl font-bold text-foreground mb-6 leading-tight">
-              {article.title}
-            </h1>
+          <div className="body">
+            {article.content.map((block, i) =>
+              block.type === "heading" ? (
+                <h2 key={i}>{block.text}</h2>
+              ) : (
+                <p key={i}>{block.text}</p>
+              ),
+            )}
+          </div>
+        </m.article>
 
-            <div className="flex items-center gap-4 text-sm text-foreground/60 mb-10 pb-8 border-b border-foreground/10">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-full gradient-primary flex items-center justify-center text-xs font-bold text-foreground">
-                  {article.author.charAt(0)}
-                </div>
-                <span>{article.author}</span>
-              </div>
-              <div className="flex items-center gap-1">
-                <Calendar className="w-4 h-4" /> {article.date}
-              </div>
-            </div>
-
-            <div className="prose prose-invert max-w-none space-y-5">
-              {article.content.map((block, i) => (
-                block.type === "heading" ? (
-                  <h2 key={i} className="font-grotesk text-xl md:text-2xl font-bold text-foreground mt-10 mb-4">{block.text}</h2>
-                ) : (
-                  <p key={i} className="text-foreground/70 leading-relaxed text-base">{block.text}</p>
-                )
+        {related.length > 0 && (
+          <section className="related" aria-label="Articles similaires">
+            <h2>Articles similaires</h2>
+            <div className="related-grid">
+              {related.map((r) => (
+                <Link key={r.id} to={`/blog/${r.slug}`} className="related-card">
+                  <span className="badge">{r.category}</span>
+                  <h3>{r.title}</h3>
+                  <p>{r.content.find((c) => c.type === "paragraph")?.text}</p>
+                  <span className="more">
+                    Lire <ArrowRight aria-hidden="true" />
+                  </span>
+                </Link>
               ))}
             </div>
-          </m.article>
-
-          {related.length > 0 && (
-            <div className="mt-16 pt-10 border-t border-foreground/10">
-              <h3 className="font-grotesk text-xl font-bold text-foreground mb-6">Articles similaires</h3>
-              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {related.map((r) => (
-                  <Link
-                    key={r.id}
-                    to={`/blog/${r.slug}`}
-                    className="glass rounded-xl p-4 hover:bg-foreground/[0.05] transition-colors group"
-                  >
-                    <Badge variant="outline" className="text-[10px] px-2 py-0.5 mb-2">{r.category}</Badge>
-                    <h4 className="font-grotesk font-semibold text-sm text-foreground mb-1 group-hover:text-sky-300 transition-colors">{r.title}</h4>
-                    <p className="text-xs text-foreground/60 line-clamp-2">{r.content.find((c: any) => c.type === "paragraph")?.text}</p>
-                  </Link>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
+          </section>
+        )}
+      </main>
       <Footer />
     </div>
   );

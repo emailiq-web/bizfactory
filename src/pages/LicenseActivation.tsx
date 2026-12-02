@@ -1,15 +1,31 @@
 import { useRef, useState } from "react";
 import { m } from "framer-motion";
-import { useNavigate, useLocation } from "react-router-dom";
-import { Key, CheckCircle2, AlertCircle, Loader2, Shield, User } from "lucide-react";
-import { GlassCard } from "../components/GlassCard";
+import { Link, useNavigate, useLocation } from "react-router-dom";
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  Info,
+  KeyRound,
+  Loader2,
+  Lock,
+  Mail,
+  ShieldCheck,
+  Sparkles,
+  User,
+} from "lucide-react";
+import { Navbar } from "../components/Navbar";
 import { TurnstileGate, type TurnstileGateHandle } from "../components/TurnstileGate";
 import { isCaptchaEnabled, validatePassword } from "../lib/authConfig";
-import { Button } from "../components/ui/button";
-import { Input } from "../components/ui/input";
 import { activateLicenseKey } from "../lib/licenses";
 import { requestTransactionalEmail } from "../lib/email";
 import { useAuth } from "../context/AuthContext";
+import "./Login.css";
+import "./LicenseActivation.css";
+
+const readCaptchaTheme = (): "light" | "dark" =>
+  typeof document !== "undefined" && document.documentElement.classList.contains("dark") ? "dark" : "light";
 
 export default function LicenseActivation() {
   const navigate = useNavigate();
@@ -26,6 +42,7 @@ export default function LicenseActivation() {
   const captchaRef = useRef<TurnstileGateHandle>(null);
   const [mode, setMode] = useState<"activate" | "signup">(user ? "activate" : "activate");
   const [activating, setActivating] = useState(false);
+  const [captchaTheme] = useState<"light" | "dark">(readCaptchaTheme);
 
   // Si on vient du checkout ou du modal d'accès avec une clé en query param
   const keyFromUrl = query.get("key") || "";
@@ -51,8 +68,8 @@ export default function LicenseActivation() {
       // destinataire depuis le JWT, sans aucun champ libre venant du formulaire.
       requestTransactionalEmail("license_activated");
       setSuccess(true);
-    } catch (err: any) {
-      setError(err?.message || "Erreur lors de l'activation");
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : "Erreur lors de l'activation");
     }
   };
 
@@ -73,138 +90,279 @@ export default function LicenseActivation() {
         requestTransactionalEmail("license_activated");
       }
       setSuccess(true);
-    } catch (err: any) {
+    } catch (err) {
       // Le token envoyé à signUp est consommé même si l'activation échoue ensuite.
       captchaRef.current?.reset();
-      setError(err?.message || "Création de compte échouée");
+      setError(err instanceof Error && err.message ? err.message : "Création de compte échouée");
     }
   };
 
   if (isLoading) {
     return (
-      <m.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="dark min-h-screen flex items-center justify-center p-4 bg-[#090711]">
-        <div className="w-8 h-8 border-2 border-[#c084fc] border-t-transparent rounded-full animate-spin" />
-      </m.div>
+      <div className="bf-lg bf-la">
+        <Navbar />
+        <main className="bf-la__loading" aria-busy="true" aria-live="polite">
+          <span className="bf-la__spinner" />
+          <p>Vérification de votre session…</p>
+        </main>
+      </div>
     );
   }
 
   if (success) {
     return (
-      <m.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="dark min-h-screen flex items-center justify-center p-4 bg-[#090711]">
-        <GlassCard className="p-8 text-center max-w-md">
-          <div className="w-16 h-16 mx-auto mb-4 gradient-primary rounded-full flex items-center justify-center">
-            <CheckCircle2 className="w-8 h-8 text-foreground" />
-          </div>
-          <h2 className="font-grotesk text-2xl font-bold text-foreground mb-2">Licence activée !</h2>
-          <p className="text-foreground/60 text-sm mb-6">Votre licence BizFactory est active. Vous pouvez maintenant accéder à toutes les fonctionnalités.</p>
-          <div className="flex gap-2 justify-center">
-            {/* Rechargement complet : le RPC a mis à jour le profil côté serveur,
-                il faut que l'AuthContext le relise avant d'entrer dans le dashboard. */}
-            <Button onClick={() => window.location.assign("/dashboard")} className="flex-1">Accéder au dashboard</Button>
-            <Button variant="outline" onClick={() => window.location.href = "/"} className="flex-1">Retour à l'accueil</Button>
-          </div>
-        </GlassCard>
-      </m.div>
+      <div className="bf-lg bf-la">
+        <Navbar />
+        <main className="bf-la__success-wrap">
+          <m.div
+            className="bf-la__success"
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.3 }}
+          >
+            <div className="bf-la__success-icon" aria-hidden="true">
+              <CheckCircle2 size={30} />
+            </div>
+            <h1 className="bf-la__success-title">Licence activée</h1>
+            <p className="bf-la__success-text">
+              Votre licence BizFactory est active. Vous pouvez maintenant accéder à toutes les
+              fonctionnalités de la plateforme.
+            </p>
+            <div className="bf-la__success-actions">
+              {/* Rechargement complet : le RPC a mis à jour le profil côté serveur,
+                  il faut que l'AuthContext le relise avant d'entrer dans le dashboard. */}
+              <button
+                type="button"
+                className="bf-la__success-cta"
+                onClick={() => window.location.assign("/dashboard")}
+              >
+                Accéder au dashboard <ArrowRight size={16} aria-hidden="true" />
+              </button>
+              <a className="bf-la__success-link" href="/">Retour à l'accueil</a>
+            </div>
+          </m.div>
+        </main>
+      </div>
     );
   }
 
+  const showSignup = !user && mode === "signup";
+
   return (
-    <m.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="dark min-h-screen flex items-center justify-center p-4 bg-[#090711]">
-      <GlassCard className="p-8 max-w-md w-full">
-        <div className="flex items-center gap-3 mb-6">
-          <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center">
-            <Key className="w-5 h-5 text-emerald-400" />
-          </div>
-          <div>
-            <h2 className="font-grotesk text-xl font-bold text-foreground">
-              {user ? "Activer votre licence" : "Créez votre compte & activez votre licence"}
-            </h2>
-            <p className="text-foreground/60 text-xs">
-              {user
-                ? "Entrez la clé de licence reçue par email pour activer votre compte."
-                : "Créez votre compte BizFactory et associez votre clé de licence."}
-            </p>
-          </div>
+    <div className="bf-lg bf-la">
+      <Navbar />
+
+      <main className="bf-lg__wrap">
+        <div className="bf-lg__top">
+          <Link to="/" className="bf-lg__back">
+            <ArrowLeft size={15} /> Retour à l'accueil
+          </Link>
+          <span className="bf-lg__chip"><ShieldCheck size={13} /> Activation sécurisée</span>
         </div>
 
-        {!user && mode === "signup" ? (
-          <form onSubmit={handleSignup} className="space-y-3">
-            <div>
-              <label className="text-xs text-foreground/50 mb-1 block">Nom complet</label>
-              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Jean Dupont" />
-            </div>
-            <div>
-              <label className="text-xs text-foreground/50 mb-1 block">Email</label>
-              <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="jean@exemple.com" />
-            </div>
-            <div>
-              <label className="text-xs text-foreground/50 mb-1 block">Mot de passe</label>
-              <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" />
-            </div>
-            {key.trim() && (
-              <div>
-                <label className="text-xs text-foreground/50 mb-1 block">Clé de licence (reçue par email)</label>
-                <Input value={key} onChange={(e) => setKey(e.target.value.toUpperCase())} placeholder="BF-XXXXXX-XXXXXX" className="font-mono tracking-wider" />
-              </div>
-            )}
-            {isCaptchaEnabled() && <TurnstileGate ref={captchaRef} onToken={setCaptchaToken} onError={setError} />}
-            {error && (
-              <div className="flex items-center gap-2 text-xs text-red-400 bg-red-500/10 border border-red-500/20 rounded-lg p-3">
-                <AlertCircle className="w-4 h-4 shrink-0" /> {error}
-              </div>
-            )}
-            <Button type="submit" className="w-full gap-2">
-              <User className="w-4 h-4" /> Créer mon compte & activer
-            </Button>
-          </form>
-        ) : (
-          <form onSubmit={handleActivate} className="space-y-3">
-            <div>
-              <label className="text-xs text-foreground/50 mb-1 block">Clé de licence</label>
-              <Input
-                value={key || keyFromUrl}
-                onChange={(e) => setKey(e.target.value.toUpperCase())}
-                placeholder="BF-XXXXXX-XXXXXX-XXXXXX"
-                className="font-mono tracking-wider"
-              />
-            </div>
-
-            {!user && (
-              <div className="flex items-center gap-2 text-xs text-foreground/60 bg-[#1a1a2e]/50 border border-[#1a1a2e] rounded-lg p-3 mb-3">
-                <Shield className="w-3 h-3 shrink-0 text-[#c084fc]" />
-                <span>Vous n'êtes pas connecté. La création de compte est requise pour activer la licence.</span>
-              </div>
-            )}
+        <m.div
+          className="bf-lg__grid"
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3 }}
+        >
+          <section className="bf-lg__card">
+            <span className="bf-lg__eyebrow">Activation de licence</span>
+            <h1 className="bf-lg__title">
+              {showSignup ? "Votre compte puis votre licence" : user ? "Activez votre licence" : "Votre licence, en une étape"}
+            </h1>
+            <p className="bf-lg__sub">
+              {showSignup
+                ? "Créez votre compte BizFactory, puis votre clé est associée automatiquement."
+                : user
+                  ? "Entrez la clé reçue par e-mail pour débloquer votre espace."
+                  : "Confirmez la clé reçue par e-mail. Si vous n'avez pas encore de compte, sa création prend une minute."}
+            </p>
 
             {error && (
-              <div className="flex items-center gap-2 text-xs text-red-400 bg-red-500/10 border border-red-500/20 rounded-lg p-3">
-                <AlertCircle className="w-4 h-4 shrink-0" /> {error}
+              <div className="bf-lg__notice" role="alert">
+                <AlertCircle size={15} aria-hidden="true" /> {error}
               </div>
             )}
 
-            <Button type="submit" disabled={activating || !key.trim() || (!user && mode !== "signup")} className="w-full gap-2">
-              {activating ? <><Loader2 className="w-4 h-4 animate-spin" /> Activation...</> : (
-                user ? <><Key className="w-4 h-4" /> Activer la licence</> : <><User className="w-4 h-4" /> Créer un compte & activer</>
-              )}
-            </Button>
+            {showSignup ? (
+              <form className="bf-lg__form" onSubmit={handleSignup}>
+                <div className="bf-lg__field">
+                  <label className="bf-lg__label" htmlFor="la-name">Nom complet</label>
+                  <div className="bf-lg__input-wrap">
+                    <User className="bf-lg__input-icon" size={17} aria-hidden="true" />
+                    <input
+                      id="la-name"
+                      className="bf-lg__input"
+                      type="text"
+                      autoComplete="name"
+                      placeholder="Jean Dupont"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                    />
+                  </div>
+                </div>
 
-            {!user && (
-              <Button type="button" variant="outline" onClick={() => setMode("signup")} className="w-full h-auto py-3 text-sm whitespace-normal text-center">
-                Je n'ai pas encore de compte
-              </Button>
+                <div className="bf-lg__field">
+                  <label className="bf-lg__label" htmlFor="la-email">Adresse e-mail</label>
+                  <div className="bf-lg__input-wrap">
+                    <Mail className="bf-lg__input-icon" size={17} aria-hidden="true" />
+                    <input
+                      id="la-email"
+                      className="bf-lg__input"
+                      type="email"
+                      autoComplete="email"
+                      placeholder="vous@exemple.com"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="bf-lg__field">
+                  <label className="bf-lg__label" htmlFor="la-password">Mot de passe</label>
+                  <div className="bf-lg__input-wrap">
+                    <Lock className="bf-lg__input-icon" size={17} aria-hidden="true" />
+                    <input
+                      id="la-password"
+                      className="bf-lg__input"
+                      type="password"
+                      autoComplete="new-password"
+                      placeholder="••••••••"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                {key.trim() && (
+                  <div className="bf-lg__field">
+                    <label className="bf-lg__label" htmlFor="la-key-signup">Clé de licence</label>
+                    <div className="bf-lg__input-wrap">
+                      <KeyRound className="bf-lg__input-icon" size={17} aria-hidden="true" />
+                      <input
+                        id="la-key-signup"
+                        className="bf-lg__input bf-la__key"
+                        type="text"
+                        autoComplete="off"
+                        spellCheck={false}
+                        placeholder="BF-XXXXXX-XXXXXX"
+                        value={key}
+                        onChange={(e) => setKey(e.target.value.toUpperCase())}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {isCaptchaEnabled() && (
+                  <div className="bf-lg__captcha">
+                    <TurnstileGate ref={captchaRef} theme={captchaTheme} onToken={setCaptchaToken} onError={setError} />
+                  </div>
+                )}
+
+                <button type="submit" className="bf-lg__submit" disabled={activating}>
+                  {activating ? <Loader2 className="bf-lg__spin" aria-hidden="true" /> : <User size={16} aria-hidden="true" />}
+                  {activating ? "Création en cours…" : "Créer mon compte & activer"}
+                  {!activating && <ArrowRight size={16} aria-hidden="true" />}
+                </button>
+
+                <p className="bf-lg__signup">
+                  Déjà un compte ?{" "}
+                  <button type="button" className="bf-lg__link" onClick={() => { setMode("activate"); setError(""); }}>
+                    J'ai déjà un compte
+                  </button>
+                </p>
+              </form>
+            ) : (
+              <form className="bf-lg__form" onSubmit={handleActivate}>
+                <div className="bf-lg__field">
+                  <label className="bf-lg__label" htmlFor="la-key">Clé de licence</label>
+                  <div className="bf-lg__input-wrap">
+                    <KeyRound className="bf-lg__input-icon" size={17} aria-hidden="true" />
+                    <input
+                      id="la-key"
+                      className="bf-lg__input bf-la__key"
+                      type="text"
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder="BF-XXXXXX-XXXXXX-XXXXXX"
+                      value={key || keyFromUrl}
+                      onChange={(e) => setKey(e.target.value.toUpperCase())}
+                    />
+                  </div>
+                  <div className="bf-lg__between">
+                    <span className="bf-lg__hint">Format : BF-XXXXXX-XXXXXX-XXXXXX</span>
+                    <a className="bf-lg__link" href="mailto:contact@bizfactory.fr">Clé introuvable ?</a>
+                  </div>
+                </div>
+
+                {!user && (
+                  <div className="bf-la__info" role="note">
+                    <Info size={16} aria-hidden="true" />
+                    <span>Vous n'êtes pas connecté. La création de compte est requise pour activer la licence.</span>
+                  </div>
+                )}
+
+                {user ? (
+                  <button
+                    type="submit"
+                    className="bf-lg__submit"
+                    disabled={activating || !key.trim()}
+                  >
+                    {activating ? <Loader2 className="bf-lg__spin" aria-hidden="true" /> : <KeyRound size={16} aria-hidden="true" />}
+                    {activating ? "Activation…" : "Activer la licence"}
+                    {!activating && <ArrowRight size={16} aria-hidden="true" />}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="bf-lg__submit"
+                    onClick={() => { setMode("signup"); setError(""); }}
+                  >
+                    <User size={16} aria-hidden="true" /> Créer un compte & activer
+                    <ArrowRight size={16} aria-hidden="true" />
+                  </button>
+                )}
+
+                {!user && (
+                  <p className="bf-lg__signup">
+                    Déjà inscrit ?{" "}
+                    <button type="button" className="bf-lg__link" onClick={() => navigate("/login")}>
+                      Se connecter
+                    </button>
+                  </p>
+                )}
+              </form>
             )}
-          </form>
-        )}
+          </section>
 
-        {!user && mode === "activate" && (
-          <div className="mt-4 pt-4 border-t border-[#ffffff]10">
-            <p className="text-xs text-foreground/50 mb-3 text-center">Déjà inscrit ?</p>
-            <Button variant="outline" size="sm" onClick={() => navigate("/login")} className="w-full text-sm">
-              Se connecter
-            </Button>
-          </div>
-        )}
-      </GlassCard>
-    </m.div>
+          <aside className="bf-lg__aside">
+            <span className="bf-lg__aside-badge"><Sparkles size={13} /> Après votre paiement</span>
+            <h2 className="bf-lg__aside-title">Une clé, un compte, tout débloqué.</h2>
+            <p className="bf-lg__aside-text">
+              L'activation associe définitivement votre licence à votre compte BizFactory.
+            </p>
+            <ol className="bf-la__steps">
+              <li>
+                <span className="bf-la__step-num" aria-hidden="true">1</span>
+                <span>Créez votre compte, ou connectez-vous si vous en avez déjà un.</span>
+              </li>
+              <li>
+                <span className="bf-la__step-num" aria-hidden="true">2</span>
+                <span>Collez la clé reçue par e-mail, au format <strong>BF-XXXXXX-XXXXXX-XXXXXX</strong>.</span>
+              </li>
+              <li>
+                <span className="bf-la__step-num" aria-hidden="true">3</span>
+                <span>Accédez à votre dashboard et démarrez votre première boutique.</span>
+              </li>
+            </ol>
+            <p className="bf-lg__aside-foot">
+              Un souci avec votre clé ? <a href="mailto:contact@bizfactory.fr">Écrivez-nous</a>, nous
+              répondons rapidement.
+            </p>
+          </aside>
+        </m.div>
+      </main>
+    </div>
   );
 }

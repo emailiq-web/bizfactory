@@ -6,13 +6,16 @@ import { invokeEdge } from "./edge";
  * Le client ne transmet qu'une opération de la liste blanche serveur : aucun
  * destinataire, objet ou HTML n'est accepté. L'Edge Function authentifiée
  * `send-email-secure` résout le destinataire depuis le JWT vérifié.
+ *
+ * `sign_up_welcome` et `sign_in_notice` restent disponibles côté serveur mais
+ * ne figurent pas ici : sans session, aucun appel authentifié n'est possible
+ * (et une bienvenue envoyée après confirmation ferait doublon avec
+ * `email_confirmed`).
  */
 export type ClientEmailOperation =
   | "license_activated"
   | "license_expiring"
   | "admin_license_alert"
-  | "sign_in_notice"
-  | "sign_up_welcome"
   | "email_confirmed";
 
 export interface SendEmailResult {
@@ -24,7 +27,10 @@ export async function sendTransactionalEmail(
   operation: ClientEmailOperation,
 ): Promise<SendEmailResult> {
   try {
-    await invokeEdge<{ success: boolean }>("send-email-secure", { operation });
+    const result = await invokeEdge<{ success: boolean; mock?: boolean }>("send-email-secure", { operation });
+    if (result?.success !== true || result.mock === true) {
+      throw new Error("Envoi indisponible");
+    }
     return { success: true };
   } catch (error) {
     return {

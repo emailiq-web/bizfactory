@@ -8,13 +8,14 @@ describe("PlanCheckout — délivrance après vérification serveur", () => {
   const code = read("src/pages/PlanCheckout.tsx");
 
   it("ne considère pas le retour Stripe comme une preuve de paiement", () => {
-    expect(code).toContain('searchParams.get("payment_intent")');
-    expect(code).toContain("confirmPayment(returnedIntent)");
+    expect(code).toContain('searchParams.getAll("payment_intent")');
+    expect(code).toContain("confirmPayment(returnedIntent, planId)");
     expect(code).not.toContain("checkoutUrl");
   });
 
-  it("demande une redirection Stripe avec un PaymentIntent, jamais un montant", () => {
-    expect(code).toContain("?payment_intent={PAYMENT_INTENT_ID}");
+  it("laisse Stripe ajouter le PaymentIntent à l'URL de retour", () => {
+    expect(code).toContain("const returnUrl = `${window.location.origin}${window.location.pathname}`");
+    expect(code).not.toContain("{PAYMENT_INTENT_ID}");
     expect(code).toContain('redirect: "always"');
   });
 

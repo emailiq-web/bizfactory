@@ -4,8 +4,9 @@
  * Règles fortes :
  * - toute fonction facturée ou sensible exige un JWT Supabase vérifié (auth.uid()) ;
  * - les entrées sont validées avec zod (pas de confiance dans le client) ;
- * - un quota mensuel par utilisateur + un plafond absolu de 20 requêtes/minute
- *   sont appliqués avant tout appel à un service tiers ;
+ * - le plafond absolu de 20 requêtes/minute est appliqué avant tout appel à un
+ *   service tiers ; le crédit mensuel n'est débité qu'après une réponse valide,
+ *   pour ne jamais facturer un échec du fournisseur ;
  * - les erreurs serveur ne sont jamais renvoyées brutes au client.
  */
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.119.0";
@@ -171,6 +172,47 @@ export async function resolvePlan(
   if (!Number.isFinite(periodEndMs) || periodEndMs <= Date.now()) return "free";
 
   return String(data?.plan || "free").toLowerCase();
+}
+
+/**
+ * Vérifie, sans rien débiter, que le plan autorise encore un crédit IA.
+ * Utilisé avant l'appel au fournisseur ; le débit réel a lieu après succès
+ * via `consumeQuota`, afin qu'un échec fournisseur ne consomme pas de crédit.
+ */
+export async function assertQuotaAvailable(
+  serviceSupabase: SupabaseClient,
+  userId: string,
+  plan: string,
+  bucket = "ai",
+): Promise<void> {
+  const monthlyLimit = AI_CREDITS_BY_PLAN[plan] ?? 0;
+  if (bucket === "ai" && monthlyLimit === 0) {
+    throw new HttpError(403, "quota_exceeded", "Crédits IA épuisés pour ce plan");
+  }
+  if (!Number.isFinite(monthlyLimit)) return;
+
+  const { data, error } = await serviceSupabase
+    .from("quotas_usage")
+    .select("month_bucket, month_count")
+    .eq("user_id", userId)
+    .eq("bucket", bucket)
+    .maybeSingle();
+  if (error) {
+    console.error("[edge-function] quota read failed", error);
+    throw new HttpError(500, "server_config", "Quota indisponible");
+  }
+
+  // `month_bucket` est `date_trunc('month', now())` en base (UTC).
+  const now = new Date();
+  const monthStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
+  const bucketMs = data?.month_bucket ? new Date(data.month_bucket).getTime() : Number.NaN;
+  const used = Number.isFinite(bucketMs) && bucketMs === monthStart
+    ? Number(data?.month_count || 0)
+    : 0;
+
+  if (used >= monthlyLimit) {
+    throw new HttpError(429, "quota_exceeded", "Crédits mensuels épuisés pour ce plan");
+  }
 }
 
 /**

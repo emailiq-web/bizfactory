@@ -38,22 +38,24 @@ export function StripeCheckout() {
   const { t } = useTranslation();
   const [selected, setSelected] = useState<"starter" | "pro" | "enterprise">("pro");
   const [loading, setLoading] = useState(false);
-  const [success, setSuccess] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const handleSubscribe = async () => {
     setLoading(true);
+    setError(null);
     try {
       const session = await createCheckoutSession(selected);
-      if (session?.url) {
+      if (session?.url?.startsWith("https://checkout.stripe.com/")) {
         window.location.href = session.url;
       } else {
-        setSuccess(true);
-        setTimeout(() => setSuccess(false), 3000);
+        setError("Stripe n'a pas renvoyé de lien de paiement. Aucun abonnement n'a été créé.");
       }
     } catch (e) {
       console.error(e);
+      setError(e instanceof Error ? e.message : "Impossible de préparer le paiement. Réessayez.");
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   const amount = STRIPE_PLANS[selected].amount / 100;
@@ -116,18 +118,17 @@ export function StripeCheckout() {
       <div className="max-w-md mx-auto">
         <Button
           onClick={handleSubscribe}
-          disabled={loading || success}
+          disabled={loading}
           size="lg"
           className="w-full gap-2 text-base"
         >
           {loading ? (
             <><Loader2 className="w-4 h-4 animate-spin" /> Processing...</>
-          ) : success ? (
-            <><Check className="w-4 h-4" /> Subscribed!</>
           ) : (
             <><CreditCard className="w-4 h-4" /> Payer {amount.toFixed(2)} €/mois</>
           )}
         </Button>
+        {error && <p className="mt-3 text-center text-sm text-red-600" role="alert">{error}</p>}
         <p className="flex items-center justify-center gap-1 text-xs text-foreground/50 mt-3">
           <Lock className="w-3 h-3" /> Paiement sécurisé • Résiliation à tout moment
         </p>
