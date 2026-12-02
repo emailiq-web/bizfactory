@@ -16,6 +16,8 @@ import { serve } from "https://deno.land/std@0.192.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.119.0";
 import {
   mapSubscriptionStatus,
+  resolvePlanFromPriceId,
+  type StripePriceIds,
 } from "../_shared/stripe_plans.ts";
 import { verifiedRecurringPlan } from "../_shared/checkout.ts";
 
@@ -61,7 +63,7 @@ function priceIdFromSubscription(sub: {
 function verifiedSubscriptionPlan(subscription: Stripe.Subscription): "starter" | "pro" | "enterprise" | null {
   if (subscription.items.data.length !== 1) return null;
   const price = subscription.items.data[0]?.price;
-  return verifiedRecurringPlan({
+  const verified = verifiedRecurringPlan({
     plan: subscription.metadata?.plan,
     earlyAccess: subscription.metadata?.early_access,
     currency: price?.currency,
@@ -69,6 +71,19 @@ function verifiedSubscriptionPlan(subscription: Stripe.Subscription): "starter" 
     intervalCount: price?.recurring?.interval_count,
     unitAmount: price?.unit_amount,
   });
+  if (verified) return verified;
+
+  // Sessions créées par l'ancien checkout : leur prix fixe est connu côté
+  // serveur, mais elles ne portent pas encore le champ early_access.
+  if (!price || subscription.metadata?.early_access != null || price.currency !== "eur" ||
+      price.recurring?.interval !== "month" || (price.recurring?.interval_count ?? 1) !== 1) return null;
+  const configured: StripePriceIds = {
+    starter: Deno.env.get("STRIPE_STARTER_PRICE_ID") || "",
+    pro: Deno.env.get("STRIPE_PRO_PRICE_ID") || "",
+    enterprise: Deno.env.get("STRIPE_ENTERPRISE_PRICE_ID") || "",
+  };
+  const legacyPlan = resolvePlanFromPriceId(price.id, configured);
+  return legacyPlan && subscription.metadata?.plan === legacyPlan ? legacyPlan : null;
 }
 
 function toIso(seconds: number | null | undefined): string | null {
